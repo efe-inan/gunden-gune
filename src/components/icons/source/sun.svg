@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" data-waive-detail-budget="radial sun requires 8 short symmetric ticks around center circle">
+  <circle data-role="silhouette" cx="12" cy="12" r="4" />
+  <circle cx="12" cy="12" r="4" />
+  <path d="M12 2.5L12 4.5" />
+  <path d="M12 19.5L12 21.5" />
+  <path d="M2.5 12L4.5 12" />
+  <path d="M19.5 12L21.5 12" />
+  <path d="M5 5L6.5 6.5" />
+  <path d="M17.5 17.5L19 19" />
+  <path d="M5 19L6.5 17.5" />
+  <path d="M17.5 6.5L19 5" />
+</svg>
