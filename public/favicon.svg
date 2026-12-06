@@ -1,14 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
   <style>
-    .leaf-fill { fill: #2C4C3B; fill-opacity: 0.14; stroke: none; }
-    .leaf-stroke { stroke: #2C4C3B; fill: none; }
+    .bg { fill: #2C4C3B; stroke: none; }
     @media (prefers-color-scheme: dark) {
-      .leaf-fill { fill: #6CA07E; fill-opacity: 0.18; }
-      .leaf-stroke { stroke: #6CA07E; }
+      .bg { stroke: #6CA07E; stroke-opacity: 0.42; stroke-width: 1; }
     }
   </style>
-  <path class="leaf-fill" d="M6 19C6 12 10.5 5.5 19.5 4.5C19.5 13.5 14 19 6 19Z" />
-  <path class="leaf-stroke" d="M6 19C6 12 10.5 5.5 19.5 4.5C19.5 13.5 14 19 6 19Z" />
-  <path class="leaf-stroke" d="M4.5 20.5C8.5 16.5 12.5 12.5 15.5 9" />
+  <rect class="bg" x="1" y="1" width="30" height="30" rx="8" />
+  <g transform="translate(5.2 5.2) scale(0.9)" stroke="#F7F4EE" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+    <g fill="#F7F4EE" stroke="none" opacity="0.22">
+      <path d="M8 20A4 4 0 0 1 16 20Z" />
+      <path d="M12 10C12.5 6 15.5 3.5 19.5 4C19.5 8 16 11 12 10Z" />
+      <path d="M12 11C10.5 8 7.5 6 4.5 6.5C4.5 10 8 12 12 11Z" />
+    </g>
+    <path d="M3 20L21 20" />
+    <path d="M8 20A4 4 0 0 1 16 20" />
+    <path d="M12 16L12 10" />
+    <path d="M12 10C12.5 6 15.5 3.5 19.5 4C19.5 8 16 11 12 10Z" />
+    <path d="M12 11C10.5 8 7.5 6 4.5 6.5C4.5 10 8 12 12 11Z" />
+  </g>
 </svg>
-

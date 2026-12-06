@@ -23,7 +23,7 @@ function renderIcon(name, { size = 18, className = '' } = {}) {
 }
 
 export const BrandMark = ({ className = 'brand-mark-svg', size = 20 } = {}) =>
-  renderIcon('leaf', { className, size });
+  renderIcon('brand-mark', { className, size });
 
 export const LeafIcon = ({ className = '', size = 18 } = {}) =>
   renderIcon('leaf', { className, size });

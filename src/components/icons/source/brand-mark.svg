@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path data-role="silhouette" d="M8 20A4 4 0 0 1 16 20Z" />
+  <path data-role="silhouette" d="M12 10C12.5 6 15.5 3.5 19.5 4C19.5 8 16 11 12 10Z" />
+  <path data-role="silhouette" d="M12 11C10.5 8 7.5 6 4.5 6.5C4.5 10 8 12 12 11Z" />
+  <path d="M3 20L21 20" />
+  <path d="M8 20A4 4 0 0 1 16 20" />
+  <path d="M12 16L12 10" />
+  <path d="M12 10C12.5 6 15.5 3.5 19.5 4C19.5 8 16 11 12 10Z" />
+  <path d="M12 11C10.5 8 7.5 6 4.5 6.5C4.5 10 8 12 12 11Z" />
+</svg>
