@@ -317,6 +317,23 @@
   padding: 32px;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .completed-state-card {
+    animation: stateCardEnter 280ms var(--ease-out) both;
+  }
+
+  @keyframes stateCardEnter {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
 .completed-status-header {
   padding-bottom: 24px;
   margin-bottom: 24px;
@@ -409,8 +426,9 @@
   font-size: var(--text-sm);
   font-weight: 400;
   transition:
-    background-color var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out),
+    background-color var(--duration-normal) var(--ease-out),
+    color var(--duration-normal) var(--ease-out),
+    box-shadow var(--duration-normal) var(--ease-out),
     transform var(--duration-fast) var(--ease-out);
 }
 

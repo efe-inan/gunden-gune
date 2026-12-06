@@ -35,6 +35,7 @@ export class OnboardingController {
     this.authLinkSent = false;
     this.emailInputValue = '';
     this.planTimer = null;
+    this.stepDirection = null;
   }
 
   destroy() {
@@ -168,7 +169,15 @@ export class OnboardingController {
       if (percentEl) percentEl.textContent = `%${progressPercent}`;
       if (fillEl) fillEl.style.transform = `scaleX(${progressScale})`;
       if (progressBar) progressBar.setAttribute('aria-valuenow', progressPercent);
-      if (stepBodyEl) stepBodyEl.innerHTML = stepBodyHtml;
+      if (stepBodyEl) {
+        stepBodyEl.innerHTML = stepBodyHtml;
+        if (this.stepDirection) {
+          stepBodyEl.classList?.remove('is-forward', 'is-backward');
+          void stepBodyEl.offsetWidth;
+          stepBodyEl.classList?.add(this.stepDirection === 'backward' ? 'is-backward' : 'is-forward');
+        }
+      }
+      this.stepDirection = null;
       if (noticeWrapper) {
         noticeWrapper.innerHTML = this.calmNoticeMessage ? this.renderNoticeHtml(this.calmNoticeMessage) : '';
       }
@@ -659,6 +668,7 @@ export class OnboardingController {
     if (this.stepIndex === 0) {
       window.location.hash = '#landing';
     } else {
+      this.stepDirection = 'backward';
       this.stepIndex--;
       this.render();
       this.scrollStepTop();
@@ -683,6 +693,7 @@ export class OnboardingController {
     }
 
     if (this.stepIndex < this.steps.length - 1) {
+      this.stepDirection = 'forward';
       this.stepIndex++;
       this.render();
       this.scrollStepTop();

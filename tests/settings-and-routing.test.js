@@ -215,3 +215,43 @@ test('SettingsController.destroy() prevents late initCurrentUser from re-renderi
   assert.equal(win.__listenerCount('themechange'), baselineCount);
 });
 
+test('storage.setTheme uses View Transitions API when supported and falls back to theme-fading smoothly', async () => {
+  const { window: win } = installBrowserMock();
+  storage.resetAll();
+  storage.applyTheme('light', false);
+
+  let finishVt;
+  let vtCalls = 0;
+  let seenVtAttrDuringUpdate = null;
+  let themeEvents = [];
+  win.addEventListener('themechange', (e) => themeEvents.push(e.detail));
+
+  document.startViewTransition = (cb) => {
+    vtCalls += 1;
+    seenVtAttrDuringUpdate = document.documentElement.getAttribute('data-vt');
+    cb();
+    return {
+      ready: Promise.resolve(),
+      finished: new Promise((resolve) => { finishVt = resolve; }),
+    };
+  };
+
+  const resolvedDark = storage.setTheme('dark');
+  assert.equal(resolvedDark, 'dark');
+  assert.equal(vtCalls, 1);
+  assert.equal(seenVtAttrDuringUpdate, 'theme');
+  assert.equal(document.documentElement.getAttribute('data-theme'), 'dark');
+  assert.equal(themeEvents[themeEvents.length - 1].resolved, 'dark');
+
+  finishVt();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(document.documentElement.getAttribute('data-vt'), null);
+  assert.equal(document.documentElement.classList.contains('theme-switching'), false);
+
+  delete document.startViewTransition;
+  const resolvedLight = storage.setTheme('light');
+  assert.equal(resolvedLight, 'light');
+  assert.equal(document.documentElement.getAttribute('data-theme'), 'light');
+  assert.equal(document.documentElement.classList.contains('theme-fading'), true);
+});
+

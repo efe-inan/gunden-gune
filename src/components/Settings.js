@@ -560,7 +560,28 @@ export class SettingsController {
       });
     });
 
-    const closeModal = () => {
+    const closeModal = async () => {
+      if (modalDialog && modalDialog.hasAttribute('data-closing')) return;
+      if (
+        modalDialog &&
+        modalDialog.open &&
+        typeof modalDialog.getAnimations === 'function'
+      ) {
+        modalDialog.setAttribute('data-closing', '');
+        const animations = modalDialog.getAnimations({ subtree: true });
+        if (animations.length > 0) {
+          await Promise.race([
+            Promise.allSettled(animations.map((a) => a.finished)),
+            new Promise((r) => {
+              const t = setTimeout(r, 280);
+              t.unref?.();
+            }),
+          ]);
+        }
+        if (this.isDestroyed) return;
+        modalDialog.removeAttribute('data-closing');
+      }
+
       const triggerId = this.lastModalTriggerId;
       this.pendingAreaChange = null;
       this.showDeleteModal = false;

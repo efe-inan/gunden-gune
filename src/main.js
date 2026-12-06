@@ -214,91 +214,99 @@ export class App {
       document.title = ROUTE_TITLES[targetRoute] || ROUTE_TITLES['#landing'];
     }
 
+    let applyDomUpdate;
+    let shouldScrollToSection = false;
+
     if (targetRoute === '#onboarding') {
       this.ensureCloudSync();
       const { OnboardingController } = await import('./components/Onboarding.js');
       if (token !== this.routeToken) return;
-      this.appEl.innerHTML = `
-        ${renderHeader()}
-        <div id="router-view-container"></div>
-        ${renderFooter()}
-      `;
-      const viewContainer = document.getElementById('router-view-container');
-      this.currentController = new OnboardingController(viewContainer);
-      if (this.pendingAuthError) {
-        this.currentController.authNoticeMessage = this.pendingAuthError;
-        this.pendingAuthError = null;
-      }
-      this.currentController.render();
-      window.scrollTo(0, 0);
-      if (moveFocus) this.focusViewTarget();
-
+      applyDomUpdate = () => {
+        this.appEl.innerHTML = `
+          ${renderHeader()}
+          <div id="router-view-container"></div>
+          ${renderFooter()}
+        `;
+        const viewContainer = document.getElementById('router-view-container');
+        this.currentController = new OnboardingController(viewContainer);
+        if (this.pendingAuthError) {
+          this.currentController.authNoticeMessage = this.pendingAuthError;
+          this.pendingAuthError = null;
+        }
+        this.currentController.render();
+        window.scrollTo(0, 0);
+      };
     } else if (targetRoute === '#today') {
       const { TodayController } = await import('./components/Today.js');
       if (token !== this.routeToken) return;
-      this.appEl.innerHTML = `
-        ${renderHeader()}
-        <div id="router-view-container"></div>
-        ${renderFooter()}
-      `;
-      const viewContainer = document.getElementById('router-view-container');
-      this.currentController = new TodayController(viewContainer);
-      this.currentController.render();
-      window.scrollTo(0, 0);
-      if (moveFocus) this.focusViewTarget();
-
+      applyDomUpdate = () => {
+        this.appEl.innerHTML = `
+          ${renderHeader()}
+          <div id="router-view-container"></div>
+          ${renderFooter()}
+        `;
+        const viewContainer = document.getElementById('router-view-container');
+        this.currentController = new TodayController(viewContainer);
+        this.currentController.render();
+        window.scrollTo(0, 0);
+      };
     } else if (targetRoute === '#progress') {
       const { ProgressController } = await import('./components/Progress.js');
       if (token !== this.routeToken) return;
-      this.appEl.innerHTML = `
-        ${renderHeader()}
-        <div id="router-view-container"></div>
-        ${renderFooter()}
-      `;
-      const viewContainer = document.getElementById('router-view-container');
-      this.currentController = new ProgressController(viewContainer);
-      this.currentController.render();
-      window.scrollTo(0, 0);
-      if (moveFocus) this.focusViewTarget();
-
+      applyDomUpdate = () => {
+        this.appEl.innerHTML = `
+          ${renderHeader()}
+          <div id="router-view-container"></div>
+          ${renderFooter()}
+        `;
+        const viewContainer = document.getElementById('router-view-container');
+        this.currentController = new ProgressController(viewContainer);
+        this.currentController.render();
+        window.scrollTo(0, 0);
+      };
     } else if (targetRoute === '#settings') {
       this.ensureCloudSync();
       const { SettingsController } = await import('./components/Settings.js');
       if (token !== this.routeToken) return;
-      this.appEl.innerHTML = `
-        ${renderHeader()}
-        <div id="router-view-container"></div>
-        ${renderFooter()}
-      `;
-      const viewContainer = document.getElementById('router-view-container');
-      this.currentController = new SettingsController(viewContainer);
-      this.currentController.render();
-      window.scrollTo(0, 0);
-      if (moveFocus) this.focusViewTarget();
-
+      applyDomUpdate = () => {
+        this.appEl.innerHTML = `
+          ${renderHeader()}
+          <div id="router-view-container"></div>
+          ${renderFooter()}
+        `;
+        const viewContainer = document.getElementById('router-view-container');
+        this.currentController = new SettingsController(viewContainer);
+        this.currentController.render();
+        window.scrollTo(0, 0);
+      };
     } else if (targetRoute === '#completed') {
       const { CompletionController } = await import('./components/Completion.js');
       if (token !== this.routeToken) return;
-      this.appEl.innerHTML = `
-        ${renderHeader()}
-        <div id="router-view-container"></div>
-        ${renderFooter()}
-      `;
-      const viewContainer = document.getElementById('router-view-container');
-      this.currentController = new CompletionController(viewContainer);
-      this.currentController.render();
-      window.scrollTo(0, 0);
-      if (moveFocus) this.focusViewTarget();
-
+      applyDomUpdate = () => {
+        this.appEl.innerHTML = `
+          ${renderHeader()}
+          <div id="router-view-container"></div>
+          ${renderFooter()}
+        `;
+        const viewContainer = document.getElementById('router-view-container');
+        this.currentController = new CompletionController(viewContainer);
+        this.currentController.render();
+        window.scrollTo(0, 0);
+      };
     } else {
       // Varsayılan: Landing (#landing veya #nasil-calisir)
-      this.appEl.innerHTML = `
-        ${renderHeader()}
-        ${renderLanding()}
-        ${renderFooter()}
-      `;
+      shouldScrollToSection = targetRoute === '#nasil-calisir';
+      applyDomUpdate = () => {
+        this.appEl.innerHTML = `
+          ${renderHeader()}
+          ${renderLanding()}
+          ${renderFooter()}
+        `;
+      };
+    }
 
-      if (targetRoute === '#nasil-calisir') {
+    const afterRender = () => {
+      if (shouldScrollToSection) {
         setTimeout(() => {
           const el = document.getElementById('nasil-calisir');
           if (el) el.scrollIntoView({ behavior: getScrollBehavior() });
@@ -306,7 +314,41 @@ export class App {
       } else if (moveFocus) {
         this.focusViewTarget();
       }
+    };
+
+    const prefersReduced = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+    const canViewTransition =
+      moveFocus &&
+      !shouldScrollToSection &&
+      typeof document.startViewTransition === 'function' &&
+      !prefersReduced;
+
+    if (canViewTransition) {
+      const root = document.documentElement;
+      root.setAttribute('data-vt', 'route');
+      try {
+        const vt = document.startViewTransition(() => {
+          applyDomUpdate();
+        });
+        const finalizeRoute = () => {
+          if (root.getAttribute?.('data-vt') === 'route') {
+            root.removeAttribute?.('data-vt');
+          }
+          if (token === this.routeToken) {
+            afterRender();
+          }
+        };
+        Promise.resolve(vt?.finished).then(finalizeRoute, finalizeRoute);
+        return;
+      } catch {
+        if (root.getAttribute?.('data-vt') === 'route') {
+          root.removeAttribute?.('data-vt');
+        }
+      }
     }
+
+    applyDomUpdate();
+    afterRender();
   }
 
   bindEvents() {
@@ -348,9 +390,15 @@ export class App {
       const isDark = e.detail.resolved === 'dark';
       const btn = document.getElementById('btn-theme-toggle');
       if (btn) {
+        btn.classList.remove('is-swapping');
         btn.innerHTML = isDark ? SunIcon({ size: 16 }) : MoonIcon({ size: 16 });
         btn.setAttribute('aria-label', isDark ? 'Açık temaya geç' : 'Koyu temaya geç');
         btn.setAttribute('title', isDark ? 'Açık temaya geç' : 'Koyu temaya geç');
+        void btn.offsetWidth;
+        btn.classList.add('is-swapping');
+        clearTimeout(this._themeSwapTimer);
+        this._themeSwapTimer = setTimeout(() => btn.classList.remove('is-swapping'), 280);
+        this._themeSwapTimer.unref?.();
       }
     });
   }

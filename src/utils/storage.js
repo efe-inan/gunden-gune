@@ -1007,28 +1007,69 @@ class StorageService {
   }
 
   /**
-   * HTML kök öğesine tema niteliğini uygular ve isteğe bağlı 200ms yumuşak geçiş tetikler
+   * HTML kök öğesine tema niteliğini uygular; View Transitions API destekleyen tarayıcılarda
+   * çapraz geçiş, diğerlerinde ise yumuşak CSS renk geçişi başlatır.
    */
-  applyTheme(themeChoice = null, smooth = false) {
+  applyTheme(themeChoice = null, smooth = false, onCommit = null) {
     if (typeof document === 'undefined') return 'light';
+    const root = document.documentElement;
     const pref = themeChoice || this.getThemePreference();
     let resolved = pref;
     if (pref === 'system') {
       resolved = (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
     }
+    const target = resolved === 'dark' ? 'dark' : 'light';
+    const prevTheme = root.getAttribute?.('data-theme');
+    const prefersReduced = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
 
-    if (smooth) {
-      document.documentElement.classList.add('theme-switching');
-      const clear = () => document.documentElement.classList.remove('theme-switching');
-      if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => requestAnimationFrame(clear));
-      } else {
-        setTimeout(clear, 32);
+    const commit = () => {
+      root.setAttribute('data-theme', target);
+      if (typeof onCommit === 'function') onCommit(target);
+    };
+
+    if (smooth && prevTheme && prevTheme !== target && !prefersReduced) {
+      if (typeof document.startViewTransition === 'function') {
+        try {
+          root.classList.remove('theme-fading');
+          root.setAttribute('data-vt', 'theme');
+          const vt = document.startViewTransition(() => {
+            root.classList.add('theme-switching');
+            commit();
+          });
+          const clearSwitching = () => root.classList.remove('theme-switching');
+          const cleanupVt = () => {
+            clearSwitching();
+            if (root.getAttribute?.('data-vt') === 'theme') {
+              root.removeAttribute?.('data-vt');
+            }
+          };
+          Promise.resolve(vt?.ready).then(clearSwitching, clearSwitching);
+          Promise.resolve(vt?.finished).then(cleanupVt, cleanupVt);
+          return target;
+        } catch {
+          root.classList.remove('theme-switching');
+          if (root.getAttribute?.('data-vt') === 'theme') {
+            root.removeAttribute?.('data-vt');
+          }
+        }
       }
+
+      if (this._themeFadeTimer) {
+        clearTimeout(this._themeFadeTimer);
+        this._themeFadeTimer = null;
+      }
+      root.classList.add('theme-fading');
+      commit();
+      this._themeFadeTimer = setTimeout(() => {
+        root.classList.remove('theme-fading');
+        this._themeFadeTimer = null;
+      }, 360);
+      this._themeFadeTimer.unref?.();
+      return target;
     }
 
-    document.documentElement.setAttribute('data-theme', resolved === 'dark' ? 'dark' : 'light');
-    return resolved === 'dark' ? 'dark' : 'light';
+    commit();
+    return target;
   }
 
   /**
@@ -1047,13 +1088,13 @@ class StorageService {
       }
     }));
 
-    const resolved = this.applyTheme(theme, true);
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('themechange', {
-        detail: { theme, resolved }
-      }));
-    }
-    return resolved;
+    return this.applyTheme(theme, true, (resolved) => {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('themechange', {
+          detail: { theme, resolved }
+        }));
+      }
+    });
   }
 }
 

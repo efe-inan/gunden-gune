@@ -189,18 +189,20 @@ img, svg {
   border: 0;
 }
 
-/* Prefers Reduced Motion: mekânsal kaydırma ve büyük hareketleri kapatır, sakin renk tepkilerini korur */
+/* Prefers Reduced Motion: mekânsal kaydırma ve büyük hareketleri kapatır, sakin opaklık ve renk tepkilerini korur */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto !important;
   }
 
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
+  .fade-in,
+  .onboarding-step-body.is-forward,
+  .onboarding-step-body.is-backward,
+  .completed-mark,
+  .completed-card,
+  .theme-toggle-btn.is-swapping svg {
+    animation-duration: 140ms !important;
     animation-iteration-count: 1 !important;
-  }
-
-  .fade-in {
     transform: none !important;
   }
 }

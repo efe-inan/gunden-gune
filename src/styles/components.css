@@ -78,9 +78,9 @@
   border: 1px solid transparent;
   white-space: nowrap;
   transition:
-    background-color var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out);
+    background-color var(--duration-normal) var(--ease-out),
+    color var(--duration-normal) var(--ease-out),
+    border-color var(--duration-normal) var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -110,9 +110,9 @@
   background-color: transparent;
   border: 1px solid var(--border-hairline);
   transition:
-    background-color var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out),
+    background-color var(--duration-normal) var(--ease-out),
+    color var(--duration-normal) var(--ease-out),
+    border-color var(--duration-normal) var(--ease-out),
     transform var(--duration-fast) var(--ease-out);
   flex-shrink: 0;
 }
@@ -132,7 +132,24 @@
 }
 
 .theme-toggle-btn:active {
-  transform: scale(0.97);
+  transform: scale(0.975);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .theme-toggle-btn.is-swapping svg {
+    animation: themeIconSwap var(--duration-normal) var(--ease-out) both;
+  }
+
+  @keyframes themeIconSwap {
+    from {
+      opacity: 0;
+      transform: rotate(-28deg) scale(0.84);
+    }
+    to {
+      opacity: 1;
+      transform: rotate(0) scale(1);
+    }
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -151,14 +168,15 @@
   line-height: 1.25;
   text-align: center;
   transition:
-    background-color var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out),
+    background-color var(--duration-normal) var(--ease-out),
+    color var(--duration-normal) var(--ease-out),
+    border-color var(--duration-normal) var(--ease-out),
+    box-shadow var(--duration-normal) var(--ease-out),
     transform var(--duration-fast) var(--ease-out);
 }
 
 .btn:active {
-  transform: scale(0.98);
+  transform: scale(0.975);
 }
 
 .btn:disabled,

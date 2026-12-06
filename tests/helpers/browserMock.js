@@ -36,6 +36,9 @@ export function installBrowserMock({ url = 'http://localhost:5173/#landing', pre
     getAttribute(name) {
       return this.attributes.get(name) ?? null;
     },
+    removeAttribute(name) {
+      this.attributes.delete(name);
+    },
   };
 
   const documentMock = {
