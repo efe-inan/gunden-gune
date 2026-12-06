@@ -5,17 +5,16 @@
 
 import questionsData from '../data/questions.json' with { type: 'json' };
 import { storage, getLocalDateKey } from '../utils/storage.js';
+import { escapeHtml } from '../utils/html.js';
 import { canInstallPwa, promptPwaInstall } from '../utils/pwa.js';
 import { buildReminderICS, TIME_SLOTS } from '../utils/reminder.js';
 import {
-  isSupabaseConfigured,
   signInWithEmail,
   signOut,
   getCurrentUser,
-  syncLocalStateToCloud,
   deleteCloudState,
 } from '../utils/supabase.js';
-import { DomainIcons, SunIcon, MoonIcon, SystemIcon } from './Icons.js';
+import { DomainIcons, SunIcon, MoonIcon, SystemIcon, CheckIcon } from './Icons.js';
 
 const TIME_OF_DAY_OPTIONS = [
   { id: 'sabah', label: 'Sabah' },
@@ -31,25 +30,31 @@ export class SettingsController {
     this.pendingAreaChange = null;
     this.showDeleteModal = false;
     this.calmNotice = null;
-    this.currentUser = null;
+    this.emailError = null;
+    this.emailInputValue = '';
+    this.currentUser = this.state?.auth?.user || null;
+    this.isDestroyed = false;
+    this.lastModalTriggerId = null;
     this.boundThemeChange = null;
     this.boundPwaInstallable = null;
-    this.boundEscape = null;
+    this.boundAuthChange = null;
     this.initCurrentUser();
   }
 
   async initCurrentUser() {
     try {
-      this.currentUser = await getCurrentUser();
-      if (this.currentUser && this.container.querySelector('#sync-email-input')) {
+      const user = await getCurrentUser();
+      if (this.isDestroyed) return;
+      if ((user?.id || null) !== (this.currentUser?.id || null)) {
+        this.currentUser = user;
         this.render();
       }
     } catch {
-      this.currentUser = null;
+      // Çevrimdışıysa yerel bilinen auth.user korunur
     }
   }
 
-  destroy() {
+  teardownListeners() {
     if (this.boundThemeChange && typeof window !== 'undefined') {
       window.removeEventListener('themechange', this.boundThemeChange);
       this.boundThemeChange = null;
@@ -58,18 +63,20 @@ export class SettingsController {
       window.removeEventListener('pwainstallable', this.boundPwaInstallable);
       this.boundPwaInstallable = null;
     }
-    if (this.boundEscape && typeof window !== 'undefined') {
-      window.removeEventListener('keydown', this.boundEscape);
-      this.boundEscape = null;
-    }
     if (this.boundAuthChange && typeof window !== 'undefined') {
       window.removeEventListener('authchange', this.boundAuthChange);
       this.boundAuthChange = null;
     }
   }
 
+  destroy() {
+    this.isDestroyed = true;
+    this.teardownListeners();
+  }
+
   render() {
-    this.destroy();
+    if (this.isDestroyed) return;
+    this.teardownListeners();
     this.state = storage.getState();
     const profile = this.state.profile;
     const currentArea = questionsData.alanlar.find(a => a.id === profile.selectedAreaId) || questionsData.alanlar[0];
@@ -90,11 +97,10 @@ export class SettingsController {
 
           <output
             id="settings-calm-notice"
-            class="calm-notice"
-            style="margin-top: 0; margin-bottom: 20px; ${this.calmNotice ? '' : 'display: none;'}"
+            class="calm-notice settings-notice-live ${this.calmNotice ? '' : 'is-empty'}"
             role="status"
             aria-live="polite"
-          ><span>${this.escapeHtml(this.calmNotice || '')}</span></output>
+          >${this.escapeHtml(this.calmNotice || '')}</output>
 
           <div class="settings-sections-list">
 
@@ -118,13 +124,14 @@ export class SettingsController {
               </div>
 
               <div class="form-row">
-                <label class="form-label">Günlük süre tercihi</label>
-                <div class="time-options-grid" role="group" aria-label="Günlük süre seçimi">
+                <span id="daily-time-label" class="form-label">Günlük süre tercihi</span>
+                <div class="time-options-grid" role="group" aria-labelledby="daily-time-label">
                   ${[5, 10, 15, 20].map(mins => `
                     <button
                       type="button"
                       class="time-option-label ${profile.dailyTimePreference === mins ? 'is-selected' : ''}"
                       data-mins="${mins}"
+                      aria-pressed="${profile.dailyTimePreference === mins}"
                     >
                       ${mins} dk
                     </button>
@@ -134,19 +141,20 @@ export class SettingsController {
               </div>
 
               <div class="form-row">
-                <label class="form-label">Tercih ettiğin zaman dilimi</label>
-                <div class="time-options-grid" role="group" aria-label="Günün zaman dilimi seçimi">
+                <span id="daytime-label" class="form-label">Tercih ettiğin zaman dilimi</span>
+                <div class="time-options-grid" role="group" aria-labelledby="daytime-label">
                   ${TIME_OF_DAY_OPTIONS.map(opt => `
                     <button
                       type="button"
                       class="daytime-option-btn ${currentTimeOfDay === opt.id ? 'is-selected' : ''}"
                       data-daytime="${opt.id}"
+                      aria-pressed="${currentTimeOfDay === opt.id}"
                     >
                       ${opt.label}
                     </button>
                   `).join('')}
                 </div>
-                <div style="margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px;">
+                <div class="settings-ics-row">
                   <button
                     type="button"
                     class="btn btn-secondary btn-sm"
@@ -163,10 +171,11 @@ export class SettingsController {
                 </div>
               </div>
 
-              <div style="display: flex; justify-content: flex-end; margin-top: 20px;">
+              <div class="settings-save-row">
                 <button type="button" class="btn btn-primary" id="btn-save-profile">
                   <span>Değişiklikleri kaydet</span>
                 </button>
+                <span id="profile-save-status" class="sr-only" role="status" aria-live="polite"></span>
               </div>
             </section>
 
@@ -177,12 +186,13 @@ export class SettingsController {
               </div>
 
               <div class="form-row">
-                <label class="form-label">Tema tercihi</label>
-                <div class="theme-options-grid" role="group" aria-label="Tema seçimi">
+                <span id="theme-choice-label" class="form-label">Tema tercihi</span>
+                <div class="theme-options-grid" role="group" aria-labelledby="theme-choice-label">
                   <button
                     type="button"
                     class="theme-option-btn ${currentTheme === 'light' ? 'is-selected' : ''}"
                     data-theme-choice="light"
+                    aria-pressed="${currentTheme === 'light'}"
                   >
                     ${SunIcon({ size: 16 })}
                     <span>Açık</span>
@@ -191,6 +201,7 @@ export class SettingsController {
                     type="button"
                     class="theme-option-btn ${currentTheme === 'dark' ? 'is-selected' : ''}"
                     data-theme-choice="dark"
+                    aria-pressed="${currentTheme === 'dark'}"
                   >
                     ${MoonIcon({ size: 16 })}
                     <span>Koyu</span>
@@ -199,6 +210,7 @@ export class SettingsController {
                     type="button"
                     class="theme-option-btn ${currentTheme === 'system' ? 'is-selected' : ''}"
                     data-theme-choice="system"
+                    aria-pressed="${currentTheme === 'system'}"
                   >
                     ${SystemIcon({ size: 16 })}
                     <span>Sistem</span>
@@ -209,7 +221,7 @@ export class SettingsController {
 
               ${canInstallPwa() ? `
                 <div class="form-row" style="margin-top: 16px;">
-                  <label class="form-label">Uygulama kısayolu</label>
+                  <span class="form-label">Uygulama kısayolu</span>
                   <div>
                     <button type="button" class="btn btn-secondary btn-sm" id="btn-install-pwa">
                       <span>Uygulamayı ana ekrana ekle</span>
@@ -233,18 +245,16 @@ export class SettingsController {
               <div class="domains-grid" style="margin-top: 0;">
                 ${questionsData.alanlar.map(d => {
                   const isCurrent = d.id === profile.selectedAreaId;
-                  const isLocked = !d.aktif;
                   const iconFn = DomainIcons[d.ikon] || DomainIcons.wallet;
 
                   return `
-                    <div
-                      class="domain-choice-card ${isCurrent ? 'is-selected' : ''} ${isLocked ? 'is-disabled' : ''}"
+                    <button
+                      type="button"
+                      class="domain-choice-card ${isCurrent ? 'is-selected' : ''}"
+                      id="btn-change-domain-${d.id}"
                       data-change-domain="${d.id}"
-                      data-domain-id="${d.id}"
-                      data-is-active="${d.aktif}"
                       data-domain-title="${d.baslik}"
-                      role="button"
-                      tabindex="0"
+                      aria-pressed="${isCurrent}"
                     >
                       <div class="domain-icon-box" aria-hidden="true">
                         ${iconFn({ size: 18 })}
@@ -253,11 +263,10 @@ export class SettingsController {
                         <div class="domain-card-title-row">
                           <span class="domain-card-title">${d.baslik}</span>
                           ${isCurrent ? `<span class="badge badge-accent">Aktif</span>` : ''}
-                          ${isLocked ? `<span class="badge badge-earth">Yakında</span>` : ''}
                         </div>
                         <p class="domain-card-desc">${d.aciklama}</p>
                       </div>
-                    </div>
+                    </button>
                   `;
                 }).join('')}
               </div>
@@ -272,12 +281,13 @@ export class SettingsController {
               ${this.currentUser ? `
                 <div class="sync-account-box">
                   <p class="sync-status-active">
-                    <strong>✓ Aktif hesap:</strong> ${this.escapeHtml(this.currentUser.email || '')}
+                    <span class="sync-status-icon">${CheckIcon({ size: 16 })}</span>
+                    <span><strong>Aktif hesap:</strong> ${this.escapeHtml(this.currentUser.email || '')}</span>
                   </p>
-                  <p class="form-desc" style="margin-top: 6px;">
-                    Yolculuk ilerlemen, tamamlanan günlerin ve yansıma notların hesabına her gün otomatik olarak yedeklenir.
+                  <p class="form-desc sync-account-desc">
+                    Yolculuk ilerlemen, tamamlanan günlerin ve yansıma notların hesabına her gün otomatik olarak yedeklenir
                   </p>
-                  <div style="margin-top: 14px;">
+                  <div class="sync-signout-row">
                     <button type="button" class="btn btn-ghost btn-sm" id="btn-sign-out">
                       <span>Oturumu kapat</span>
                     </button>
@@ -288,20 +298,29 @@ export class SettingsController {
                   İlerlemenin kaydedilmesi ve farklı cihazlarından erişebilmen için hesabına giriş yapabilirsin.
                 </p>
 
-                <div class="sync-login-row" style="display: flex; gap: 8px; flex-wrap: wrap; max-width: 480px;">
+                <div class="sync-login-row">
+                  <label for="sync-email-input" class="sr-only">E-posta adresin</label>
                   <input
                     type="email"
                     id="sync-email-input"
                     class="text-input"
                     placeholder="ornek@eposta.com"
-                    style="flex: 1; min-width: 220px;"
+                    autocomplete="email"
+                    inputmode="email"
+                    value="${this.escapeHtml(this.emailInputValue)}"
+                    ${this.emailError ? 'aria-invalid="true" aria-describedby="sync-email-error"' : ''}
                   />
                   <button type="button" class="btn btn-secondary" id="btn-magic-link">
                     <span>Giriş bağlantısı gönder</span>
                   </button>
                 </div>
-                <span class="form-desc" style="margin-top: 8px;">
-                  Şifre gerekmez; gelen e-postadaki bağlantıya tıklayarak anında oturum açabilirsin.
+                ${this.emailError ? `
+                  <p id="sync-email-error" class="field-error-text" role="status" aria-live="polite">
+                    ${this.escapeHtml(this.emailError)}
+                  </p>
+                ` : ''}
+                <span class="form-desc">
+                  Şifre gerekmez; gelen e-postadaki bağlantıya tıklayarak anında oturum açabilirsin
                 </span>
               `}
             </section>
@@ -354,46 +373,42 @@ export class SettingsController {
 
   renderAreaModal() {
     return `
-      <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-area-title">
-        <div class="modal-dialog">
-          <h2 id="modal-area-title" class="modal-title">Çalışma alanını değiştir</h2>
-          <p class="modal-desc">
-            Yeni alan olarak <strong style="color: var(--text-primary); font-weight: 500;">${this.pendingAreaChange.areaTitle}</strong> seçildi. Mevcut yolculuğundaki ilerlemen ve notların ne olsun?
-          </p>
-          <div class="modal-actions">
-            <button type="button" class="btn btn-ghost" id="btn-cancel-modal">
-              Vazgeç
-            </button>
-            <button type="button" class="btn btn-secondary" id="btn-confirm-reset">
-              <span>Tamamen sıfırla</span>
-            </button>
-            <button type="button" class="btn btn-primary" id="btn-confirm-archive">
-              <span>Arşivle ve geç</span>
-            </button>
-          </div>
+      <dialog class="modal-dialog" id="settings-modal-dialog" aria-labelledby="modal-area-title">
+        <h2 id="modal-area-title" class="modal-title">Çalışma alanını değiştir</h2>
+        <p class="modal-desc">
+          Yeni alan olarak <strong style="color: var(--text-primary); font-weight: 500;">${this.pendingAreaChange.areaTitle}</strong> seçildi. Mevcut yolculuğundaki ilerlemen ve notların ne olsun?
+        </p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" id="btn-cancel-modal">
+            Vazgeç
+          </button>
+          <button type="button" class="btn-danger-soft" id="btn-confirm-reset">
+            <span>Tamamen sıfırla</span>
+          </button>
+          <button type="button" class="btn btn-primary" id="btn-confirm-archive">
+            <span>Arşivle ve geç</span>
+          </button>
         </div>
-      </div>
+      </dialog>
     `;
   }
 
   renderDeleteModal() {
     return `
-      <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-delete-title">
-        <div class="modal-dialog">
-          <h2 id="modal-delete-title" class="modal-title">Tüm verilerini sil</h2>
-          <p class="modal-desc">
-            Bu tarayıcıdaki yolculuk geçmişin, yansıma notların ve tercihlerin kalıcı olarak silinecek. Devam etmek istiyor musun?
-          </p>
-          <div class="modal-actions">
-            <button type="button" class="btn btn-secondary" id="btn-cancel-delete">
-              Vazgeç
-            </button>
-            <button type="button" class="btn-danger-soft" id="btn-confirm-delete">
-              Evet, tümünü sil
-            </button>
-          </div>
+      <dialog class="modal-dialog" id="settings-modal-dialog" aria-labelledby="modal-delete-title">
+        <h2 id="modal-delete-title" class="modal-title">Tüm verilerini sil</h2>
+        <p class="modal-desc">
+          Bu tarayıcıdaki yolculuk geçmişin, yansıma notların ve tercihlerin kalıcı olarak silinecek. Devam etmek istiyor musun?
+        </p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="btn-cancel-delete">
+            Vazgeç
+          </button>
+          <button type="button" class="btn-danger-soft" id="btn-confirm-delete">
+            Evet, tümünü sil
+          </button>
         </div>
-      </div>
+      </dialog>
     `;
   }
 
@@ -403,8 +418,12 @@ export class SettingsController {
 
     timeBtns.forEach(btn => {
       btn.addEventListener('click', () => {
-        timeBtns.forEach(b => b.classList.remove('is-selected'));
+        timeBtns.forEach(b => {
+          b.classList.remove('is-selected');
+          b.setAttribute('aria-pressed', 'false');
+        });
         btn.classList.add('is-selected');
+        btn.setAttribute('aria-pressed', 'true');
         selectedTime = parseInt(btn.getAttribute('data-mins'), 10);
       });
     });
@@ -416,8 +435,12 @@ export class SettingsController {
 
     daytimeBtns.forEach(btn => {
       btn.addEventListener('click', () => {
-        daytimeBtns.forEach(b => b.classList.remove('is-selected'));
+        daytimeBtns.forEach(b => {
+          b.classList.remove('is-selected');
+          b.setAttribute('aria-pressed', 'false');
+        });
         btn.classList.add('is-selected');
+        btn.setAttribute('aria-pressed', 'true');
         selectedDaytime = btn.getAttribute('data-daytime');
 
         if (downloadIcsBtn) {
@@ -454,8 +477,12 @@ export class SettingsController {
       btn.addEventListener('click', () => {
         const choice = btn.dataset.themeChoice;
         storage.setTheme(choice);
-        themeBtns.forEach(b => b.classList.remove('is-selected'));
+        themeBtns.forEach(b => {
+          b.classList.remove('is-selected');
+          b.setAttribute('aria-pressed', 'false');
+        });
         btn.classList.add('is-selected');
+        btn.setAttribute('aria-pressed', 'true');
       });
     });
 
@@ -463,11 +490,9 @@ export class SettingsController {
       const activePref = storage.getThemePreference();
       const currentThemeBtns = this.container.querySelectorAll('[data-theme-choice]');
       currentThemeBtns.forEach(b => {
-        if (b.dataset.themeChoice === activePref) {
-          b.classList.add('is-selected');
-        } else {
-          b.classList.remove('is-selected');
-        }
+        const isSelected = b.dataset.themeChoice === activePref;
+        b.classList.toggle('is-selected', isSelected);
+        b.setAttribute('aria-pressed', String(isSelected));
       });
     };
     window.addEventListener('themechange', this.boundThemeChange);
@@ -499,6 +524,7 @@ export class SettingsController {
 
     const saveProfileBtn = this.container.querySelector('#btn-save-profile');
     const nameInput = this.container.querySelector('#settings-name-input');
+    const profileSaveStatus = this.container.querySelector('#profile-save-status');
 
     if (saveProfileBtn && nameInput) {
       saveProfileBtn.addEventListener('click', () => {
@@ -508,8 +534,10 @@ export class SettingsController {
           timeOfDayPreference: selectedDaytime,
         });
         saveProfileBtn.innerHTML = `<span>Kaydedildi</span>`;
+        if (profileSaveStatus) profileSaveStatus.textContent = 'Tercihlerin kaydedildi.';
         const timer = setTimeout(() => {
           if (saveProfileBtn) saveProfileBtn.innerHTML = `<span>Değişiklikleri kaydet</span>`;
+          if (profileSaveStatus) profileSaveStatus.textContent = '';
         }, 1500);
         timer.unref?.();
       });
@@ -517,73 +545,89 @@ export class SettingsController {
 
     const domainCards = this.container.querySelectorAll('[data-change-domain]');
     domainCards.forEach(card => {
-      const selectDomain = () => {
+      card.addEventListener('click', () => {
         const domainId = card.getAttribute('data-change-domain');
-        const isActive = card.getAttribute('data-is-active') === 'true';
         const domainTitle = card.getAttribute('data-domain-title');
 
         if (domainId === this.state.profile.selectedAreaId) {
           return;
         }
 
-        if (!isActive) {
-          this.calmNotice = 'Bu alan henüz hazırlanıyor. Şimdilik diğer aktif alanlardan birini seçebilirsin.';
-          this.render();
-          return;
-        }
-
         this.calmNotice = null;
+        this.lastModalTriggerId = card.id || null;
         this.pendingAreaChange = { newAreaId: domainId, areaTitle: domainTitle };
         this.render();
-      };
-
-      card.addEventListener('click', selectDomain);
-      card.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          selectDomain();
-        }
       });
     });
 
-    if (this.pendingAreaChange || this.showDeleteModal) {
-      this.boundEscape = (e) => {
-        if (e.key === 'Escape') {
-          if (this.pendingAreaChange) {
-            this.pendingAreaChange = null;
-            this.render();
-          } else if (this.showDeleteModal) {
-            this.showDeleteModal = false;
-            this.render();
-          }
+    const closeModal = () => {
+      const triggerId = this.lastModalTriggerId;
+      this.pendingAreaChange = null;
+      this.showDeleteModal = false;
+      this.lastModalTriggerId = null;
+      this.render();
+      if (triggerId) {
+        this.container.querySelector(`#${triggerId}`)?.focus?.();
+      }
+    };
+
+    const modalDialog = this.container.querySelector('#settings-modal-dialog');
+    if (modalDialog) {
+      if (typeof modalDialog.showModal === 'function' && !modalDialog.open) {
+        modalDialog.showModal();
+      }
+      const focusTarget =
+        this.container.querySelector('#btn-cancel-delete') ||
+        this.container.querySelector('#btn-cancel-modal');
+      focusTarget?.focus?.();
+
+      modalDialog.addEventListener('cancel', (e) => {
+        e.preventDefault();
+        closeModal();
+      });
+      modalDialog.addEventListener('click', (e) => {
+        if (e.target === modalDialog) {
+          closeModal();
         }
-      };
-      window.addEventListener('keydown', this.boundEscape);
+      });
     }
 
     const magicLinkBtn = this.container.querySelector('#btn-magic-link');
     const syncEmailInput = this.container.querySelector('#sync-email-input');
 
+    if (syncEmailInput) {
+      syncEmailInput.addEventListener('input', (e) => {
+        this.emailInputValue = e.target.value;
+      });
+    }
+
     if (magicLinkBtn && syncEmailInput) {
       magicLinkBtn.addEventListener('click', async () => {
-        const email = syncEmailInput.value?.trim();
+        this.emailInputValue = syncEmailInput.value || '';
+        const email = this.emailInputValue.trim();
         if (!email || !email.includes('@')) {
-          this.showCalmNotice('Lütfen geçerli bir e-posta adresi gir.');
+          this.emailError = 'Lütfen geçerli bir e-posta adresi gir.';
+          this.render();
+          this.container.querySelector('#sync-email-input')?.focus?.();
           return;
         }
 
+        this.emailError = null;
         magicLinkBtn.setAttribute('disabled', '');
-        magicLinkBtn.innerHTML = '<span>Gönderiliyor...</span>';
+        magicLinkBtn.innerHTML = '<span>Gönderiliyor…</span>';
 
         const { error } = await signInWithEmail(email);
         magicLinkBtn.removeAttribute('disabled');
         magicLinkBtn.innerHTML = '<span>Giriş bağlantısı gönder</span>';
 
         if (error) {
-          this.showCalmNotice(error.message || 'Giriş bağlantısı gönderilemedi.');
+          this.emailError = error.message || 'Giriş bağlantısı gönderilemedi.';
+          this.render();
+          this.container.querySelector('#sync-email-input')?.focus?.();
         } else {
-          this.showCalmNotice('Giriş bağlantısı e-postana gönderildi! Gelen kutundaki bağlantıya tıklayarak oturum açabilirsin.');
-          syncEmailInput.value = '';
+          this.emailInputValue = '';
+          this.showCalmNotice('Giriş bağlantısı e-postana gönderildi. Gelen kutundaki bağlantıya tıklayarak oturum açabilirsin.');
+          this.render();
         }
       });
     }
@@ -619,10 +663,7 @@ export class SettingsController {
     }
 
     if (btnCancelModal) {
-      btnCancelModal.addEventListener('click', () => {
-        this.pendingAreaChange = null;
-        this.render();
-      });
+      btnCancelModal.addEventListener('click', () => closeModal());
     }
 
     const exportBtn = this.container.querySelector('#btn-export-json');
@@ -643,6 +684,12 @@ export class SettingsController {
       importInput.addEventListener('change', async (e) => {
         const file = e.target?.files?.[0];
         if (!file) return;
+        if (file.size > 512 * 1024) {
+          this.calmNotice = 'Yedek dosyası 512 KB sınırını aşıyor.';
+          importInput.value = '';
+          this.render();
+          return;
+        }
         try {
           const rawText = await file.text();
           const result = storage.importDataJSON(rawText);
@@ -661,6 +708,7 @@ export class SettingsController {
     const openDeleteBtn = this.container.querySelector('#btn-open-delete-modal');
     if (openDeleteBtn) {
       openDeleteBtn.addEventListener('click', () => {
+        this.lastModalTriggerId = 'btn-open-delete-modal';
         this.showDeleteModal = true;
         this.render();
       });
@@ -672,6 +720,7 @@ export class SettingsController {
     if (confirmDeleteBtn) {
       confirmDeleteBtn.addEventListener('click', async () => {
         confirmDeleteBtn.setAttribute('disabled', '');
+        confirmDeleteBtn.textContent = 'Siliniyor…';
         try {
           await deleteCloudState(this.currentUser);
           await signOut();
@@ -685,10 +734,7 @@ export class SettingsController {
     }
 
     if (cancelDeleteBtn) {
-      cancelDeleteBtn.addEventListener('click', () => {
-        this.showDeleteModal = false;
-        this.render();
-      });
+      cancelDeleteBtn.addEventListener('click', () => closeModal());
     }
   }
 
@@ -720,9 +766,8 @@ export class SettingsController {
     this.calmNotice = message;
     const noticeEl = this.container.querySelector('#settings-calm-notice');
     if (noticeEl) {
-      noticeEl.style.display = message ? '' : 'none';
+      noticeEl.classList.toggle('is-empty', !message);
       noticeEl.textContent = message || '';
-      noticeEl.innerHTML = `<span>${this.escapeHtml(message || '')}</span>`;
     }
   }
 
@@ -740,12 +785,6 @@ export class SettingsController {
   }
 
   escapeHtml(str) {
-    if (typeof str !== 'string' || !str) return '';
-    return str
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;');
+    return escapeHtml(str);
   }
 }

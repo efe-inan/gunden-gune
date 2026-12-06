@@ -73,7 +73,7 @@ export async function promptPwaInstall() {
   }
 }
 
-export const SHELL_CACHE_NAME = 'gunden-gune-shell-v1';
+export const SHELL_CACHE_NAME = 'gunden-gune-shell-v2';
 
 async function warmShellCache(env) {
   const cachesApi = env?.caches;

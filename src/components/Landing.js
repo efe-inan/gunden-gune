@@ -9,9 +9,10 @@ import { storage } from '../utils/storage.js';
 export function renderLanding(stateOverride = null) {
   const state = stateOverride || storage.getState();
   const isOnboarded = Boolean(state?.profile?.onboardingCompleted);
+  const isAuthenticated = Boolean(state?.auth?.isAuthenticated);
   const currentDay = Math.max(1, Math.min(30, Number(state?.journey?.currentDay) || 1));
   const completedDays = Array.isArray(state?.journey?.completedDays) ? state.journey.completedDays : [];
-  const isGraduated = isOnboarded && currentDay >= 30 && completedDays.includes(30);
+  const isGraduated = isOnboarded && isAuthenticated && currentDay >= 30 && completedDays.includes(30);
 
   let heroActionsHtml = `
     <a href="#onboarding" class="btn btn-primary btn-lg" id="btn-start-onboarding">
@@ -33,7 +34,7 @@ export function renderLanding(stateOverride = null) {
         Yeni yolculuk başlat
       </a>
     `;
-  } else if (isOnboarded) {
+  } else if (isOnboarded && isAuthenticated) {
     heroActionsHtml = `
       <a href="#today" class="btn btn-primary btn-lg" id="btn-continue-journey">
         <span>Kaldığın yerden devam et · Gün ${currentDay} / 30</span>
@@ -41,6 +42,16 @@ export function renderLanding(stateOverride = null) {
       </a>
       <a href="#onboarding" class="hero-secondary-link" id="link-restart-onboarding">
         Yeni yolculuk başlat
+      </a>
+    `;
+  } else if (isOnboarded) {
+    heroActionsHtml = `
+      <a href="#onboarding" class="btn btn-primary btn-lg" id="btn-continue-journey">
+        <span>Hesabını bağla ve devam et</span>
+        ${ArrowRightIcon({ size: 16 })}
+      </a>
+      <a href="#nasil-calisir" class="hero-secondary-link">
+        Nasıl çalışır?
       </a>
     `;
   }
@@ -65,11 +76,9 @@ export function renderLanding(stateOverride = null) {
               </div>
 
               <div class="hero-meta-bar" aria-label="Temel yaklaşımımız">
-                <span>Günde 2–10 dakika</span>
-                <span class="meta-dot" aria-hidden="true"></span>
-                <span>Seri kırma cezası yok</span>
-                <span class="meta-dot" aria-hidden="true"></span>
-                <span>30 günlük 4 aşama</span>
+                <span class="hero-meta-item">Günde 2–10 dakika</span>
+                <span class="hero-meta-item">Seri kırma cezası yok</span>
+                <span class="hero-meta-item">30 günlük 4 aşama</span>
               </div>
             </div>
 

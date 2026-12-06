@@ -1,20 +1,31 @@
 /**
  * main.js
- * "Günden Güne" Uygulama Giriş Noktası ve Yönlendirme Korumaları
+ * "Günden Güne" Uygulama Giriş Noktası, Yönlendirme Korumaları ve Rota Tabanlı Yükleme
  */
 
 import { storage } from './utils/storage.js';
 import { initPwaInstallListener, registerServiceWorker } from './utils/pwa.js';
-import { initCloudSync, handleInitialAuth } from './utils/supabase.js';
 import { renderHeader } from './components/Header.js';
 import { renderFooter } from './components/Footer.js';
 import { renderLanding } from './components/Landing.js';
-import { OnboardingController } from './components/Onboarding.js';
-import { TodayController } from './components/Today.js';
-import { ProgressController } from './components/Progress.js';
-import { SettingsController } from './components/Settings.js';
-import { CompletionController } from './components/Completion.js';
 import { SunIcon, MoonIcon, BrandMark } from './components/Icons.js';
+
+const ROUTE_TITLES = {
+  '#landing': 'Günden Güne – Küçük adımlar, gerçek değişim',
+  '#nasil-calisir': 'Nasıl çalışır? – Günden Güne',
+  '#onboarding': 'Yolculuğunu Kişiselleştir – Günden Güne',
+  '#today': 'Bugünün Adımı – Günden Güne',
+  '#progress': 'İlerleme ve Notlar – Günden Güne',
+  '#settings': 'Ayarlar – Günden Güne',
+  '#completed': '30 Gün Tamamlandı – Günden Güne',
+};
+
+function getScrollBehavior() {
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    return 'auto';
+  }
+  return 'smooth';
+}
 
 /**
  * Ham URL hash değerini ve kullanıcı durumunu değerlendirerek güvenli hedef rotayı çözer.
@@ -63,9 +74,41 @@ export class App {
   constructor() {
     this.appEl = document.getElementById('app');
     this.currentController = null;
+    this.routeToken = 0;
+    this.cloudSyncInitPromise = null;
+    this.isInitializingAuth = false;
+    this.pendingAuthError = null;
     if (this.appEl) {
       this.init();
     }
+  }
+
+  ensureCloudSync() {
+    if (this.cloudSyncInitPromise) return this.cloudSyncInitPromise;
+    this.cloudSyncInitPromise = import('./utils/supabase.js').then((mod) => {
+      mod.initCloudSync({
+        storage,
+        onAuthChange: (user) => {
+          window.dispatchEvent(new CustomEvent('authchange', { detail: { user } }));
+          if (this.isInitializingAuth) return;
+          const s = storage.getState();
+          if (user && s?.profile?.onboardingCompleted && window.location.hash === '#onboarding') {
+            window.location.hash = '#today';
+          }
+        },
+        onCloudApplied: () => {
+          if (this.isInitializingAuth) return;
+          const s = storage.getState();
+          if (s?.auth?.isAuthenticated && s?.profile?.onboardingCompleted && window.location.hash === '#onboarding') {
+            window.location.hash = '#today';
+            return;
+          }
+          this.handleRouting({ moveFocus: false });
+        },
+      });
+      return mod;
+    });
+    return this.cloudSyncInitPromise;
   }
 
   async init() {
@@ -77,68 +120,59 @@ export class App {
     const hasAuthCallback = typeof window !== 'undefined' && (
       window.location.search.includes('code=') ||
       window.location.hash.includes('access_token=') ||
-      window.location.search.includes('token_hash=')
+      window.location.search.includes('token_hash=') ||
+      window.location.hash.includes('error=') ||
+      window.location.search.includes('error=')
     );
 
     if (hasAuthCallback) {
       this.renderAuthPendingView();
     }
 
-    let isInitializingAuth = hasAuthCallback;
+    this.isInitializingAuth = hasAuthCallback;
+    const savedState = storage.getState();
 
-    initCloudSync({
-      storage,
-      onAuthChange: (user) => {
-        window.dispatchEvent(new CustomEvent('authchange', { detail: { user } }));
-        if (isInitializingAuth) return;
-        const s = storage.getState();
-        if (user && s?.profile?.onboardingCompleted && window.location.hash === '#onboarding') {
-          window.location.hash = '#today';
+    if (hasAuthCallback || savedState?.auth?.isAuthenticated || ['#onboarding', '#settings'].includes(window.location.hash.split('?')[0])) {
+      const supabaseMod = await this.ensureCloudSync();
+      if (hasAuthCallback || !savedState?.auth?.isAuthenticated) {
+        const res = await supabaseMod.handleInitialAuth(storage);
+        this.isInitializingAuth = false;
+        if (res?.error) {
+          this.pendingAuthError = 'Giriş bağlantısının süresi dolmuş veya zaten kullanılmış. Yeniden bağlantı isteyebilirsin.';
         }
-      },
-      onCloudApplied: () => {
-        if (isInitializingAuth) return;
-        const s = storage.getState();
-        if (s?.auth?.isAuthenticated && s?.profile?.onboardingCompleted && window.location.hash === '#onboarding') {
-          window.location.hash = '#today';
-          return;
+        if (typeof window !== 'undefined' && (hasAuthCallback || (res?.user && window.location.hash === '#onboarding'))) {
+          const cleanHash = res?.user ? '#today' : '#onboarding';
+          if (window.history?.replaceState) {
+            window.history.replaceState(null, '', `${window.location.pathname}${cleanHash}`);
+          }
+          window.location.hash = cleanHash;
         }
-        this.handleRouting();
-      },
-    });
-
-    if (hasAuthCallback || !storage.getState()?.auth?.isAuthenticated) {
-      const authedUser = await handleInitialAuth(storage);
-      isInitializingAuth = false;
-      if (typeof window !== 'undefined' && (hasAuthCallback || (authedUser && window.location.hash === '#onboarding'))) {
-        const cleanHash = '#today';
-        if (window.history?.replaceState) {
-          window.history.replaceState(null, '', `${window.location.pathname}${cleanHash}`);
-        }
-        window.location.hash = cleanHash;
+      } else {
+        this.isInitializingAuth = false;
       }
     }
 
-    window.addEventListener('hashchange', () => this.handleRouting());
+    window.addEventListener('hashchange', () => this.handleRouting({ moveFocus: true }));
 
-    this.handleRouting();
+    await this.handleRouting({ moveFocus: false });
     this.bindEvents();
   }
 
   renderAuthPendingView() {
     if (!this.appEl) return;
+    document.title = 'Girişin Doğrulanıyor – Günden Güne';
     this.appEl.innerHTML = `
       ${renderHeader()}
-      <main class="page-shell fade-in" style="min-height: 60vh; display: flex; align-items: center; justify-content: center; text-align: center; padding: 48px 16px;">
-        <div style="max-width: 400px;">
-          <div style="display: flex; justify-content: center; margin-bottom: 20px;">
+      <main class="page-shell fade-in" id="main-content" role="status" aria-busy="true">
+        <div class="auth-pending-box">
+          <div class="auth-pending-brand">
             ${BrandMark({ size: 32 })}
           </div>
-          <h1 style="font-family: var(--font-serif); font-size: var(--text-xl); margin-bottom: 12px; color: var(--text-primary); font-weight: 500;">
+          <h1 class="auth-pending-title">
             Girişin doğrulanıyor
           </h1>
-          <p style="font-size: var(--text-sm); color: var(--text-secondary); line-height: 1.6;">
-            Hesabın bağlanıyor ve sana özel hazırlanan 30 günlük planın yükleniyor...
+          <p class="auth-pending-desc">
+            Hesabın bağlanıyor ve sana özel hazırlanan 30 günlük planın yükleniyor…
           </p>
         </div>
       </main>
@@ -146,7 +180,20 @@ export class App {
     `;
   }
 
-  handleRouting() {
+  focusViewTarget() {
+    if (typeof document === 'undefined') return;
+    const h1 = this.appEl?.querySelector('h1');
+    const main = document.getElementById('main-content');
+    const target = h1 || main;
+    if (target) {
+      target.setAttribute('tabindex', '-1');
+      target.focus({ preventScroll: true });
+    }
+  }
+
+  async handleRouting({ moveFocus = false } = {}) {
+    const token = ++this.routeToken;
+
     if (this.currentController && typeof this.currentController.destroy === 'function') {
       this.currentController.destroy();
     }
@@ -163,7 +210,14 @@ export class App {
       return;
     }
 
+    if (typeof document !== 'undefined') {
+      document.title = ROUTE_TITLES[targetRoute] || ROUTE_TITLES['#landing'];
+    }
+
     if (targetRoute === '#onboarding') {
+      this.ensureCloudSync();
+      const { OnboardingController } = await import('./components/Onboarding.js');
+      if (token !== this.routeToken) return;
       this.appEl.innerHTML = `
         ${renderHeader()}
         <div id="router-view-container"></div>
@@ -171,10 +225,17 @@ export class App {
       `;
       const viewContainer = document.getElementById('router-view-container');
       this.currentController = new OnboardingController(viewContainer);
+      if (this.pendingAuthError) {
+        this.currentController.authNoticeMessage = this.pendingAuthError;
+        this.pendingAuthError = null;
+      }
       this.currentController.render();
       window.scrollTo(0, 0);
+      if (moveFocus) this.focusViewTarget();
 
     } else if (targetRoute === '#today') {
+      const { TodayController } = await import('./components/Today.js');
+      if (token !== this.routeToken) return;
       this.appEl.innerHTML = `
         ${renderHeader()}
         <div id="router-view-container"></div>
@@ -184,8 +245,11 @@ export class App {
       this.currentController = new TodayController(viewContainer);
       this.currentController.render();
       window.scrollTo(0, 0);
+      if (moveFocus) this.focusViewTarget();
 
     } else if (targetRoute === '#progress') {
+      const { ProgressController } = await import('./components/Progress.js');
+      if (token !== this.routeToken) return;
       this.appEl.innerHTML = `
         ${renderHeader()}
         <div id="router-view-container"></div>
@@ -195,8 +259,12 @@ export class App {
       this.currentController = new ProgressController(viewContainer);
       this.currentController.render();
       window.scrollTo(0, 0);
+      if (moveFocus) this.focusViewTarget();
 
     } else if (targetRoute === '#settings') {
+      this.ensureCloudSync();
+      const { SettingsController } = await import('./components/Settings.js');
+      if (token !== this.routeToken) return;
       this.appEl.innerHTML = `
         ${renderHeader()}
         <div id="router-view-container"></div>
@@ -206,8 +274,11 @@ export class App {
       this.currentController = new SettingsController(viewContainer);
       this.currentController.render();
       window.scrollTo(0, 0);
+      if (moveFocus) this.focusViewTarget();
 
     } else if (targetRoute === '#completed') {
+      const { CompletionController } = await import('./components/Completion.js');
+      if (token !== this.routeToken) return;
       this.appEl.innerHTML = `
         ${renderHeader()}
         <div id="router-view-container"></div>
@@ -217,6 +288,7 @@ export class App {
       this.currentController = new CompletionController(viewContainer);
       this.currentController.render();
       window.scrollTo(0, 0);
+      if (moveFocus) this.focusViewTarget();
 
     } else {
       // Varsayılan: Landing (#landing veya #nasil-calisir)
@@ -229,14 +301,28 @@ export class App {
       if (targetRoute === '#nasil-calisir') {
         setTimeout(() => {
           const el = document.getElementById('nasil-calisir');
-          if (el) el.scrollIntoView({ behavior: 'smooth' });
+          if (el) el.scrollIntoView({ behavior: getScrollBehavior() });
         }, 50);
+      } else if (moveFocus) {
+        this.focusViewTarget();
       }
     }
   }
 
   bindEvents() {
     document.addEventListener('click', (e) => {
+      const skipLink = e.target.closest('.skip-link');
+      if (skipLink) {
+        e.preventDefault();
+        const main = document.getElementById('main-content');
+        if (main) {
+          main.setAttribute('tabindex', '-1');
+          main.focus();
+          main.scrollIntoView({ behavior: getScrollBehavior() });
+        }
+        return;
+      }
+
       const themeToggle = e.target.closest('#btn-theme-toggle');
       if (themeToggle) {
         const currentResolved = storage.getResolvedTheme();
@@ -250,7 +336,7 @@ export class App {
         const landingEl = document.getElementById('nasil-calisir');
         if (landingEl) {
           e.preventDefault();
-          landingEl.scrollIntoView({ behavior: 'smooth' });
+          landingEl.scrollIntoView({ behavior: getScrollBehavior() });
           history.pushState(null, '', '#nasil-calisir');
         } else {
           window.location.hash = '#nasil-calisir';

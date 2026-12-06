@@ -71,9 +71,21 @@ export function installBrowserMock({ url = 'http://localhost:5173/#landing', pre
   const windowMock = {
     location: {
       href: parsedUrl.href,
+      pathname: parsedUrl.pathname,
       hash: parsedUrl.hash,
       search: parsedUrl.search,
       reload() {},
+    },
+    history: {
+      replaceState(_state, _title, nextUrl) {
+        if (typeof nextUrl === 'string') {
+          const resolved = new URL(nextUrl, parsedUrl.origin);
+          windowMock.location.href = resolved.href;
+          windowMock.location.pathname = resolved.pathname;
+          windowMock.location.hash = resolved.hash;
+          windowMock.location.search = resolved.search;
+        }
+      },
     },
     pageYOffset: 0,
     scrollTo() {},
@@ -127,7 +139,7 @@ export function createContainer() {
 
   function parseElements(markup) {
     const parsed = [];
-    const tagRe = /<(button|textarea|input|a|output)\b([^>]*)>([\s\S]*?)<\/\1>|<(input)\b([^>]*?)\s*\/?>/gi;
+    const tagRe = /<(button|textarea|input|a|output|dialog|span)\b([^>]*)>([\s\S]*?)<\/\1>|<(input)\b([^>]*?)\s*\/?>/gi;
     let m;
     while ((m = tagRe.exec(markup)) !== null) {
       const tagName = (m[1] || m[4]).toUpperCase();
@@ -153,6 +165,12 @@ export function createContainer() {
           add(c) { classSet.add(c); },
           remove(c) { classSet.delete(c); },
           contains(c) { return classSet.has(c); },
+          toggle(c, force) {
+            const shouldAdd = force !== undefined ? Boolean(force) : !classSet.has(c);
+            if (shouldAdd) classSet.add(c);
+            else classSet.delete(c);
+            return shouldAdd;
+          },
         },
         hasAttribute(name) {
           return attrs.has(name);
@@ -174,6 +192,13 @@ export function createContainer() {
           for (const fn of handlers.get('click') || []) {
             fn({ target: el, preventDefault() {} });
           }
+        },
+        focus() {},
+        showModal() {
+          el.open = true;
+        },
+        close() {
+          el.open = false;
         },
         closest() {
           return null;

@@ -1,11 +1,13 @@
-const CACHE_NAME = 'gunden-gune-shell-v1';
+const CACHE_NAME = 'gunden-gune-shell-v2';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
+  '/theme-init.js',
   '/favicon.svg',
   '/favicon-32.png',
   '/favicon-180.png',
+  '/favicon-512.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -45,7 +47,9 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     let navCacheWrite = Promise.resolve();
     const navFetch = fetch(request).then((response) => {
-      if (response && response.ok) {
+      const contentType = response?.headers?.get?.('content-type') || '';
+      const isAppShellPath = url.pathname === '/' || url.pathname === '/index.html';
+      if (response && response.ok && response.type === 'basic' && isAppShellPath && contentType.includes('text/html')) {
         const copy = response.clone();
         navCacheWrite = caches
           .open(CACHE_NAME)

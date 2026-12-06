@@ -19,7 +19,7 @@ test('checkInactivity counts local calendar days so Monday 23:50 to Thursday 08:
   assert.equal(res.hasInactivity, true);
 });
 
-test('renderLanding adapts primary CTA for fresh, active, and graduated users', () => {
+test('renderLanding adapts primary CTA for fresh, onboarded-unauthenticated, active, and graduated users', () => {
   installBrowserMock();
   storage.resetAll();
 
@@ -27,7 +27,17 @@ test('renderLanding adapts primary CTA for fresh, active, and graduated users', 
   assert.match(freshHtml, /href="#onboarding"/);
   assert.match(freshHtml, /Yolculuğa başla/);
 
+  const unauthenticatedOnboardedHtml = renderLanding({
+    auth: { isAuthenticated: false },
+    profile: { onboardingCompleted: true },
+    journey: { currentDay: 1, completedDays: [] },
+  });
+  assert.match(unauthenticatedOnboardedHtml, /id="btn-continue-journey"/);
+  assert.match(unauthenticatedOnboardedHtml, /href="#onboarding"/);
+  assert.match(unauthenticatedOnboardedHtml, /Hesabını bağla ve devam et/);
+
   const activeHtml = renderLanding({
+    auth: { isAuthenticated: true },
     profile: { onboardingCompleted: true },
     journey: { currentDay: 4, completedDays: [1, 2, 3] },
   });
@@ -37,6 +47,7 @@ test('renderLanding adapts primary CTA for fresh, active, and graduated users', 
   assert.match(activeHtml, /Yeni yolculuk başlat/);
 
   const graduatedHtml = renderLanding({
+    auth: { isAuthenticated: true },
     profile: { onboardingCompleted: true },
     journey: { currentDay: 30, completedDays: [30] },
   });

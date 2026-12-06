@@ -141,3 +141,27 @@ test('completeTask is idempotent on same-day repeated feedback clicks and revers
   assert.equal(afterSwitch.consecutiveFeedback.count, 0);
 });
 
+test('Saving a reflection note on a postponed day keeps status as postponed and does not complete the day', () => {
+  installBrowserMock();
+  storage.resetAll();
+
+  storage.postponeTask();
+  const container = createContainer();
+  const ctrl = new TodayController(container);
+  ctrl.render();
+
+  const reflectionInput = container.querySelector('#reflection-input');
+  const saveBtn = container.querySelector('#btn-save-reflection');
+  assert.ok(reflectionInput, 'Expected #reflection-input on postponed view');
+  assert.ok(saveBtn, 'Expected #btn-save-reflection on postponed view');
+
+  reflectionInput.value = 'Bugün çok yorgundum, yarın yapacağım.';
+  saveBtn.click();
+
+  const nextState = storage.getState();
+  assert.equal(nextState.journey.dayStatusMap['1']?.status, 'postponed');
+  assert.equal(nextState.journey.completedDays.includes(1), false);
+  assert.equal(nextState.journey.reflectionNotes.length, 1);
+  assert.equal(nextState.journey.reflectionNotes[0].text, 'Bugün çok yorgundum, yarın yapacağım.');
+});
+

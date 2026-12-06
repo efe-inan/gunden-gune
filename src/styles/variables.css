@@ -4,29 +4,29 @@
    ========================================================================== */
 
 :root {
+  color-scheme: light;
+
   /* Sıcak Kağıt Nötr Rampası (Açık Mod) */
-  --bg-deep: #EFE9DF;
   --bg-page: #F7F4EE;
   --bg-card: #FDFBF7;
   --bg-subtle: #EFE9DF;
-  --bg-hover: #E6DFD3;
   --bg-input: #FDFBF7;
 
   --header-bg: rgba(247, 244, 238, 0.92);
   --backdrop-bg: rgba(31, 27, 22, 0.42);
 
-  /* İnce Çizgi Kenarlıklar (Ana metin renginin %9 ve %16 opaklığı) */
+  /* İnce Çizgi Kenarlıklar + Form Sınırı (WCAG 1.4.11 >= 3:1) */
   --border-hairline: rgba(31, 27, 22, 0.09);
   --border-strong: rgba(31, 27, 22, 0.16);
+  --border-input: rgba(31, 27, 22, 0.42);
 
-  /* Üç Metin Rolü */
+  /* Üç Metin Rolü (WCAG AA >= 4.5:1 tüm açık yüzeylerde) */
   --text-primary: #1F1B16;
   --text-secondary: #5E554A;
-  --text-muted: #7B7266;
+  --text-muted: #6A6156;
 
   /* Tek Vurgu Rengi (Kurutulmuş Adaçayı / Orman Yaprağı) */
   --accent: #2C4C3B;
-  --accent-hover: #223C2E;
   --accent-fg: #FAF8F4;
   --accent-tint: rgba(44, 76, 59, 0.08);
   --accent-border: rgba(44, 76, 59, 0.28);
@@ -42,12 +42,12 @@
 
   /* Semantik Tonlar (Ertelenen gün / bilgi için sıcak kum, silme için sakin kırmızı) */
   --sand-tint: #EFE6D5;
-  --sand-border: rgba(107, 83, 53, 0.22);
+  --sand-border: rgba(107, 83, 53, 0.28);
   --sand-ink: #6B5335;
 
   --danger: #B44337;
   --danger-tint: rgba(180, 67, 55, 0.08);
-  --danger-border: rgba(180, 67, 55, 0.24);
+  --danger-border: rgba(180, 67, 55, 0.28);
 
   /* Tipografi Aileleri */
   --font-serif: 'Fraunces', Georgia, serif;
@@ -60,7 +60,7 @@
   --text-lg: 1.125rem;      /* 18px */
   --text-xl: 1.5rem;        /* 24px */
   --text-2xl: 2rem;         /* 32px */
-  --text-hero: clamp(2.25rem, 4.4vw, 3.5rem); /* 36px -> 56px */
+  --text-hero: clamp(2.25rem, 1.5rem + 2.5vw, 3.5rem); /* 36px -> 56px, tarayıcı zoom uyumlu */
 
   /* İç İçe Köşe Yarıçapları (inner = outer - padding) */
   --radius-xs: 6px;
@@ -89,11 +89,11 @@
    Koyu Mod Paleti (Sıcak Obsidyen / Mürekkep Nötrleri & Adaçayı Vurgusu)
    ========================================================================== */
 [data-theme="dark"] {
-  --bg-deep: #12110F;
+  color-scheme: dark;
+
   --bg-page: #161513;
   --bg-card: #1C1A18;
   --bg-subtle: #262421;
-  --bg-hover: #2F2C28;
   --bg-input: #161513;
 
   --header-bg: rgba(22, 21, 19, 0.92);
@@ -101,13 +101,13 @@
 
   --border-hairline: rgba(239, 233, 222, 0.08);
   --border-strong: rgba(239, 233, 222, 0.16);
+  --border-input: rgba(239, 233, 222, 0.36);
 
   --text-primary: #EFE9DE;
   --text-secondary: #AAA398;
-  --text-muted: #8A847A;
+  --text-muted: #969086;
 
   --accent: #6CA07E;
-  --accent-hover: #7EB08F;
   --accent-fg: #121714;
   --accent-tint: rgba(108, 160, 126, 0.12);
   --accent-border: rgba(108, 160, 126, 0.36);
@@ -122,12 +122,12 @@
   --btn-secondary-hover: #2F2C28;
 
   --sand-tint: #252019;
-  --sand-border: rgba(212, 190, 152, 0.2);
+  --sand-border: rgba(212, 190, 152, 0.28);
   --sand-ink: #D4BE98;
 
   --danger: #E06C65;
   --danger-tint: rgba(224, 108, 101, 0.12);
-  --danger-border: rgba(224, 108, 101, 0.28);
+  --danger-border: rgba(224, 108, 101, 0.32);
 
   /* Koyu modda derinlik gölgeden değil yüzey adımlarından gelir */
   --shadow-sm: none;
@@ -136,26 +136,12 @@
 }
 
 /* ==========================================================================
-   Tema Geçişi (200ms yumuşak, prefers-reduced-motion'da kapalı)
+   Tema Değişimi: Tek karelik temiz geçiş (yarım kalan opaklık bulaşmasını önler)
    ========================================================================== */
-html.theme-transition,
-html.theme-transition *,
-html.theme-transition *::before,
-html.theme-transition *::after {
-  transition:
-    background-color 200ms var(--ease-out),
-    color 200ms var(--ease-out),
-    border-color 200ms var(--ease-out),
-    fill 200ms var(--ease-out),
-    stroke 200ms var(--ease-out) !important;
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
   transition-delay: 0s !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html.theme-transition,
-  html.theme-transition *,
-  html.theme-transition *::before,
-  html.theme-transition *::after {
-    transition: none !important;
-  }
 }

@@ -8,6 +8,7 @@
       name="description"
       content="Kişiye özel günlük mini görevlerle baskısız, sakin ve sürdürülebilir kişisel gelişim platformu."
     />
+    <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7F4EE" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161513" />
     <link rel="canonical" href="https://gunden-gune.vercel.app/" />
@@ -61,7 +62,7 @@
             "browserRequirements": "JavaScript ve HTML5 localStorage destekli güncel web tarayıcısı",
             "isAccessibleForFree": true,
             "image": "https://gunden-gune.vercel.app/favicon-512.png",
-            "description": "Finans, odaklanma, uyku, ilişkiler, fiziksel sağlık, zihinsel denge, özgüven ve dijital denge alanlarında günde 2–10 dakikalık uyarlanabilir görevler sunan 30 günlük kişisel gelişim uygulaması.",
+            "description": "Para ve finans yönetimi, dikkat ve odaklanma, meditasyon ve zihinsel dinginlik, daha iyi ilişkiler kurma, mükemmeliyetçiliği yenme, erteleme ve disiplin, özgüven ve sağlıklı uyku alanlarında günde 2–10 dakikalık uyarlanabilir görevler sunan 30 günlük kişisel gelişim uygulaması.",
             "featureList": [
               "8 kişisel gelişim alanında 240 uyarlanabilir günlük mikro görev",
               "Zincir kırma cezası olmayan 30 günlük 4 aşamalı ilerleme sistemi",
@@ -94,29 +95,7 @@
     />
 
     <!-- FOUT (Tema Yanıp Sönmesi) Önleme Scripti -->
-    <script>
-      (function () {
-        try {
-          var raw = localStorage.getItem('gunden_gune_app_state_v1');
-          var theme = 'system';
-          if (raw) {
-            var parsed = JSON.parse(raw);
-            if (parsed && parsed.settings && parsed.settings.theme) {
-              theme = parsed.settings.theme;
-            }
-          }
-          var resolved = theme;
-          if (theme === 'system' || !theme) {
-            resolved =
-              window.matchMedia &&
-              window.matchMedia('(prefers-color-scheme: dark)').matches
-                ? 'dark'
-                : 'light';
-          }
-          document.documentElement.setAttribute('data-theme', resolved);
-        } catch (e) {}
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
 
     <!-- Ana Stiller -->
     <link rel="stylesheet" href="/src/styles/main.css" />
@@ -132,7 +111,7 @@
             Her gün tek bir küçük adım, baskısız ve kalıcı değişim
           </h1>
           <p class="hero-subtitle">
-            Günden Güne; para ve finans, erteleme ve odaklanma, uyku düzeni, ilişkiler, fiziksel sağlık, zihinsel denge, özgüven ve dijital denge olmak üzere 8 alanda günde 2–10 dakikalık kişisel mikro görevler sunan ücretsiz, şifresiz girişli ve çevrimdışı çalışabilen 30 günlük gelişim platformudur.
+            Günden Güne; para ve finans yönetimi, dikkat ve odaklanma, meditasyon ve zihinsel dinginlik, daha iyi ilişkiler kurma, mükemmeliyetçiliği yenme, erteleme ve disiplin, özgüven ve sağlıklı uyku olmak üzere 8 alanda günde 2–10 dakikalık kişisel mikro görevler sunan ücretsiz, şifresiz girişli ve çevrimdışı çalışabilen 30 günlük gelişim platformudur.
           </p>
           <p>
             <a href="#onboarding" class="btn btn-primary btn-lg">Yolculuğa başla</a>
@@ -142,7 +121,7 @@
           <h2 id="static-how-heading">Nasıl çalışır?</h2>
           <ol>
             <li>Çalışmak istediğin tek bir odak alanını ve günlük ayırabileceğin süreyi seçersin.</li>
-            <li>Yanıtlarına göre uyarlanan 30 günlük Tohum, Filiz, Köklenme ve Meyve aşamalarında her gün tek bir küçük adımı tamamlarsın.</li>
+            <li>Yanıtlarına göre uyarlanan 30 günlük Tohum, Filiz, Gövde ve Yaprak aşamalarında her gün tek bir küçük adımı tamamlarsın.</li>
             <li>Ara verdiğinde seri kırma cezası görmez, kaldığın yerden sakin bir ritimle devam edersin.</li>
           </ol>
         </section>

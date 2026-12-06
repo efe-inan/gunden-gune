@@ -152,3 +152,66 @@ test('escapeHtml across all controllers safely handles non-string values without
   }
 });
 
+test('extractPreferredTags and importDataJSON safely ignore prototype keys and enforce backup limits', async () => {
+  installBrowserMock();
+  storage.resetAll();
+  const { extractPreferredTags } = await import('../src/utils/planEngine.js');
+
+  assert.doesNotThrow(() => extractPreferredTags('finans', { finans_4: 'toString', finans_5: 'constructor' }));
+  assert.deepEqual(extractPreferredTags('finans', { finans_4: 'toString' }), []);
+
+  const protoBackup = JSON.stringify({
+    profile: {
+      selectedAreaId: 'finans',
+      readinessScore: 'not-a-number',
+      answers: { finans_4: 'toString', constructor: 'pollute', finans_5: 'birikim' },
+      onboardingCompleted: true,
+    },
+    journey: { currentDay: 1, completedDays: [], adaptiveDifficultyModifier: 'invalid' },
+  });
+  const resProto = storage.importDataJSON(protoBackup);
+  assert.equal(resProto.ok, true);
+  assert.equal(resProto.state.profile.readinessScore, 3);
+  assert.equal(resProto.state.journey.adaptiveDifficultyModifier, 0);
+  assert.equal(resProto.state.profile.answers.constructor, Object);
+
+  const oversized = JSON.stringify({
+    profile: { selectedAreaId: 'finans', name: 'A'.repeat(600 * 1024) },
+    journey: { currentDay: 1, completedDays: [] },
+  });
+  const resSize = storage.importDataJSON(oversized);
+  assert.equal(resSize.ok, false);
+
+  const origSetItem = globalThis.localStorage.setItem;
+  globalThis.localStorage.setItem = () => {
+    throw new Error('QuotaExceededError');
+  };
+  try {
+    const resQuota = storage.importDataJSON(JSON.stringify({
+      profile: { selectedAreaId: 'finans', onboardingCompleted: true },
+      journey: { currentDay: 1, completedDays: [] },
+    }));
+    assert.equal(resQuota.ok, false);
+  } finally {
+    globalThis.localStorage.setItem = origSetItem;
+  }
+});
+
+test('SettingsController.destroy() prevents late initCurrentUser from re-rendering or leaking listeners', async () => {
+  const { window: win } = installBrowserMock();
+  storage.resetAll();
+  const baselineCount = win.__listenerCount('themechange');
+
+  const container = createContainer();
+  const ctrl = new SettingsController(container);
+  ctrl.render();
+  assert.equal(win.__listenerCount('themechange'), baselineCount + 1);
+
+  ctrl.destroy();
+  assert.equal(ctrl.isDestroyed, true);
+  assert.equal(win.__listenerCount('themechange'), baselineCount);
+
+  ctrl.render();
+  assert.equal(win.__listenerCount('themechange'), baselineCount);
+});
+

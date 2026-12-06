@@ -6,6 +6,7 @@
 import questionsData from '../data/questions.json' with { type: 'json' };
 import tasksData from '../data/tasks.json' with { type: 'json' };
 import { storage } from '../utils/storage.js';
+import { escapeHtml } from '../utils/html.js';
 import { buildTaskSequence } from '../utils/planEngine.js';
 import { BrandMark, StageIcons, ArrowRightIcon, ArrowLeftIcon, CheckIcon, DomainIcons } from './Icons.js';
 import { signInWithEmail } from '../utils/supabase.js';
@@ -32,6 +33,15 @@ export class OnboardingController {
     this.calmNoticeMessage = null;
     this.authNoticeMessage = null;
     this.authLinkSent = false;
+    this.emailInputValue = '';
+    this.planTimer = null;
+  }
+
+  destroy() {
+    if (this.planTimer) {
+      clearTimeout(this.planTimer);
+      this.planTimer = null;
+    }
   }
 
   buildSteps() {
@@ -95,18 +105,18 @@ export class OnboardingController {
         break;
     }
 
-    const existingShell = this.container.querySelector('#onboarding-main');
+    const existingShell = this.container.querySelector('[data-onboarding-shell="true"]');
 
     if (!existingShell) {
       this.container.innerHTML = `
-        <main class="onboarding-page fade-in" id="onboarding-main">
+        <main class="onboarding-page fade-in" id="main-content" data-onboarding-shell="true">
           <div class="container-narrow">
             <div class="onboarding-progress-wrapper" aria-label="İlerleme durumu">
               <div class="onboarding-progress-meta">
                 <span id="onboarding-step-counter">Adım ${this.stepIndex + 1} / ${totalSteps}</span>
                 <span id="onboarding-step-percent">%${progressPercent}</span>
               </div>
-              <div class="onboarding-progress-bar" role="progressbar" aria-valuenow="${progressPercent}" aria-valuemin="0" aria-valuemax="100">
+              <div class="onboarding-progress-bar" role="progressbar" aria-label="Kişiselleştirme adımları ilerlemesi" aria-valuenow="${progressPercent}" aria-valuemin="0" aria-valuemax="100">
                 <div class="onboarding-progress-fill" id="onboarding-progress-fill" style="transform: scaleX(${progressScale});"></div>
               </div>
             </div>
@@ -116,7 +126,7 @@ export class OnboardingController {
                 ${stepBodyHtml}
               </div>
 
-              <div id="onboarding-notice-wrapper">
+              <div id="onboarding-notice-wrapper" role="status" aria-live="polite">
                 ${this.calmNoticeMessage ? this.renderNoticeHtml(this.calmNoticeMessage) : ''}
               </div>
 
@@ -187,7 +197,7 @@ export class OnboardingController {
 
   renderNoticeHtml(msg) {
     return `
-      <div class="calm-notice" role="alert">
+      <div class="calm-notice">
         <span>${this.escapeHtml(msg)}</span>
       </div>
     `;
@@ -226,16 +236,13 @@ export class OnboardingController {
 
     const cardsHtml = domains.map(d => {
       const isSelected = this.formData.selectedAreaId === d.id;
-      const isLocked = !d.aktif;
       const iconFn = DomainIcons[d.ikon] || DomainIcons.wallet;
 
       return `
-        <div
-          class="domain-choice-card ${isSelected ? 'is-selected' : ''} ${isLocked ? 'is-disabled' : ''}"
+        <button
+          type="button"
+          class="domain-choice-card ${isSelected ? 'is-selected' : ''}"
           data-domain-id="${d.id}"
-          data-is-active="${d.aktif}"
-          role="button"
-          tabindex="0"
           aria-pressed="${isSelected}"
         >
           <div class="domain-icon-box" aria-hidden="true">
@@ -244,7 +251,6 @@ export class OnboardingController {
           <div class="domain-card-body">
             <div class="domain-card-title-row">
               <span class="domain-card-title">${d.baslik}</span>
-              ${isLocked ? `<span class="badge badge-earth">Yakında</span>` : ''}
             </div>
             <p class="domain-card-desc">${d.aciklama}</p>
           </div>
@@ -253,14 +259,14 @@ export class OnboardingController {
               ${CheckIcon({ size: 12 })}
             </div>
           ` : ''}
-        </div>
+        </button>
       `;
     }).join('');
 
     return `
       <div class="question-header">
         <span class="question-kicker">Çalışma alanı</span>
-        <h2 class="question-title">Hangi alanda kendini geliştirmek istiyorsun?</h2>
+        <h1 class="question-title">Hangi alanda kendini geliştirmek istiyorsun?</h1>
         <p class="question-desc">
           Önümüzdeki 30 gün boyunca tek bir alanda, dağılmadan küçük adımlar atacağız.
         </p>
@@ -298,7 +304,7 @@ export class OnboardingController {
     return `
       <div class="question-header">
         <span class="question-kicker">${areaTitle} · Soru ${currentNum} / ${totalNum}</span>
-        <h2 class="question-title">${q.soru}</h2>
+        <h1 class="question-title">${q.soru}</h1>
         ${q.aciklama ? `<p class="question-desc">${q.aciklama}</p>` : ''}
       </div>
 
@@ -328,7 +334,7 @@ export class OnboardingController {
       return `
         <div class="question-header">
           <span class="question-kicker">Hazır olma düzeyi</span>
-          <h2 class="question-title">${gq.soru}</h2>
+          <h1 class="question-title">${gq.soru}</h1>
           <p class="question-desc">${gq.aciklama}</p>
         </div>
 
@@ -366,7 +372,7 @@ export class OnboardingController {
     return `
       <div class="question-header">
         <span class="question-kicker">Günlük ritim</span>
-        <h2 class="question-title">${gq.soru}</h2>
+        <h1 class="question-title">${gq.soru}</h1>
         ${gq.aciklama ? `<p class="question-desc">${gq.aciklama}</p>` : ''}
       </div>
 
@@ -383,14 +389,14 @@ export class OnboardingController {
       <main class="onboarding-page fade-in" id="main-content">
         <div class="container-narrow">
           <div class="onboarding-card">
-            <div class="plan-generating-view">
+            <div class="plan-generating-view" role="status" aria-busy="true">
               <div class="plan-loader-row">
                 ${BrandMark({ size: 22 })}
-                <span style="font-size: var(--text-sm); font-weight: 500;">Planın hazırlanıyor</span>
+                <span>Planın hazırlanıyor</span>
               </div>
-              <h2 class="question-title">
+              <h1 class="question-title">
                 Cevaplarına göre 30 günlük akışın oluşturuluyor
-              </h2>
+              </h1>
               <p class="question-desc">
                 Seçtiğin süreye ve başlangıç tempona uygun ilk adımlar sıralanıyor.
               </p>
@@ -407,6 +413,7 @@ export class OnboardingController {
     const areaTitle = areaObj ? areaObj.baslik : 'Kişisel gelişim';
     const currentState = storage.getState();
     const isAuthenticated = Boolean(currentState?.auth?.isAuthenticated);
+    const hasEmailError = Boolean(this.authNoticeMessage);
 
     this.container.innerHTML = `
       <main class="onboarding-page fade-in" id="main-content">
@@ -427,56 +434,58 @@ export class OnboardingController {
               </p>
 
               ${isAuthenticated ? `
-                <div style="margin-top: 24px;">
+                <div class="plan-ready-cta-row">
                   <a href="#today" class="btn btn-primary btn-lg" id="btn-go-to-first-task">
                     <span>İlk görevime git</span>
                     ${ArrowRightIcon({ size: 16 })}
                   </a>
                 </div>
               ` : `
-                <div class="onboarding-auth-card" style="margin-top: 28px; text-align: left; background: var(--bg-subtle); padding: 24px; border-radius: var(--radius-md); border: 1px solid var(--border-hairline);">
-                  <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
-                    <span style="font-size: var(--text-sm); font-weight: 600; color: var(--text-primary);">
-                      İlerlemeni kaydetmek için hesabını oluştur
-                    </span>
+                <div class="onboarding-auth-card">
+                  <div class="onboarding-auth-title">
+                    İlerlemeni kaydetmek için hesabını oluştur
                   </div>
-                  <p style="font-size: var(--text-xs); color: var(--text-secondary); line-height: 1.55; margin-bottom: 16px;">
+                  <p class="onboarding-auth-desc">
                     Yolculuğunun kaybolmaması ve her gün kaldığın yerden devam edebilmen için hesabını bağlaman gerekir. Şifre gerekmez; e-postana tek kullanımlık güvenli bir giriş bağlantısı gönderilir.
                   </p>
 
-                  ${this.authNoticeMessage ? `
-                    <div class="calm-notice" style="margin-top: 0; margin-bottom: 16px;" role="status">
-                      <span>${this.escapeHtml(this.authNoticeMessage)}</span>
-                    </div>
-                  ` : ''}
-
                   ${this.authLinkSent ? `
-                    <div style="padding: 12px 16px; background: var(--bg-base); border-radius: var(--radius-sm); border: 1px solid var(--border-hairline);">
-                      <p style="font-size: var(--text-sm); color: var(--accent); font-weight: 500; margin-bottom: 4px;">
-                        ✓ Bağlantı gönderildi
+                    <div class="onboarding-auth-sent" role="status" aria-live="polite">
+                      <p class="onboarding-auth-sent-title">
+                        ${CheckIcon({ size: 14 })}
+                        <span>Bağlantı gönderildi</span>
                       </p>
-                      <p style="font-size: var(--text-xs); color: var(--text-secondary); line-height: 1.5;">
+                      <p class="onboarding-auth-sent-desc">
                         Lütfen gelen kutundaki bağlantıya tıkla. Giriş yaptığında ilk gün görevine otomatik olarak yönlendirileceksin.
                       </p>
                     </div>
                   ` : `
-                    <div class="onboarding-auth-form" style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <div class="onboarding-auth-form">
+                      <label for="onboarding-email-input" class="sr-only">E-posta adresin</label>
                       <input
                         type="email"
                         id="onboarding-email-input"
                         class="text-input"
                         placeholder="ornek@eposta.com"
-                        style="flex: 1; min-width: 200px;"
+                        autocomplete="email"
+                        inputmode="email"
+                        value="${this.escapeHtml(this.emailInputValue)}"
+                        ${hasEmailError ? 'aria-invalid="true" aria-describedby="onboarding-email-error"' : ''}
                       />
                       <button type="button" class="btn btn-primary" id="btn-onboarding-send-magic">
                         <span>Giriş bağlantısı gönder</span>
                       </button>
                     </div>
+                    ${hasEmailError ? `
+                      <p id="onboarding-email-error" class="field-error-text" role="status" aria-live="polite">
+                        ${this.escapeHtml(this.authNoticeMessage)}
+                      </p>
+                    ` : ''}
                   `}
                 </div>
               `}
-              <div style="margin-top: 16px; text-align: center;">
-                <button type="button" class="btn btn-ghost btn-sm" id="btn-onboarding-restart-questions" style="font-size: var(--text-xs); color: var(--text-tertiary);">
+              <div class="onboarding-restart-row">
+                <button type="button" class="btn btn-ghost btn-sm onboarding-restart-btn" id="btn-onboarding-restart-questions">
                   <span>Cevaplarımı baştan düzenle</span>
                 </button>
               </div>
@@ -502,20 +511,28 @@ export class OnboardingController {
       });
     }
 
+    if (emailInput) {
+      emailInput.addEventListener('input', (e) => {
+        this.emailInputValue = e.target.value;
+      });
+    }
+
     if (sendBtn && emailInput) {
       sendBtn.addEventListener('click', async () => {
-        const email = emailInput.value?.trim();
+        this.emailInputValue = emailInput.value || '';
+        const email = this.emailInputValue.trim();
         if (!email || !email.includes('@')) {
           this.authNoticeMessage = 'Lütfen geçerli bir e-posta adresi gir.';
           this.renderPlanReadyView();
+          this.container.querySelector('#onboarding-email-input')?.focus?.();
           return;
         }
 
         sendBtn.setAttribute('disabled', '');
-        sendBtn.innerHTML = '<span>Gönderiliyor...</span>';
+        sendBtn.innerHTML = '<span>Gönderiliyor…</span>';
 
         const currentState = storage.getState();
-        const { error } = await signInWithEmail(email, '#today', {
+        const { error } = await signInWithEmail(email, {
           pending_state: currentState,
         });
         if (error) {
@@ -526,6 +543,9 @@ export class OnboardingController {
           this.authLinkSent = true;
         }
         this.renderPlanReadyView();
+        if (error) {
+          this.container.querySelector('#onboarding-email-input')?.focus?.();
+        }
       });
     }
   }
@@ -541,6 +561,12 @@ export class OnboardingController {
         nameInput.addEventListener('input', (e) => {
           this.formData.name = e.target.value;
         });
+        nameInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            this.handleNext();
+          }
+        });
       }
       return;
     }
@@ -548,15 +574,8 @@ export class OnboardingController {
     if (currentStep.type === 'domain') {
       const domainCards = this.container.querySelectorAll('.domain-choice-card');
       domainCards.forEach(card => {
-        const selectDomain = () => {
+        card.addEventListener('click', () => {
           const domainId = card.getAttribute('data-domain-id');
-          const isActive = card.getAttribute('data-is-active') === 'true';
-
-          if (!isActive) {
-            this.showNotice('Bu alan henüz hazırlanıyor. Şimdilik diğer aktif alanlardan birini seçebilirsin.');
-            return;
-          }
-
           this.clearNotice();
           this.formData.selectedAreaId = domainId;
           this.steps = this.buildSteps();
@@ -576,14 +595,6 @@ export class OnboardingController {
             checkEl.setAttribute('aria-hidden', 'true');
             checkEl.innerHTML = CheckIcon({ size: 12 });
             card.appendChild(checkEl);
-          }
-        };
-
-        card.addEventListener('click', selectDomain);
-        card.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            selectDomain();
           }
         });
       });
@@ -637,16 +648,10 @@ export class OnboardingController {
     }
   }
 
-  keepCardInComfortableView() {
-    const card = this.container.querySelector('.onboarding-card');
-    if (!card) return;
-    const rect = card.getBoundingClientRect();
-    const headerSafeZone = 80;
-
-    if (rect.top < headerSafeZone || rect.top > 180) {
-      const targetY = window.pageYOffset + rect.top - headerSafeZone;
-      window.scrollTo({ top: Math.max(0, targetY), behavior: 'smooth' });
-    }
+  scrollStepTop() {
+    if (typeof window === 'undefined' || typeof window.scrollTo !== 'function') return;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
   }
 
   handlePrev() {
@@ -656,7 +661,7 @@ export class OnboardingController {
     } else {
       this.stepIndex--;
       this.render();
-      this.keepCardInComfortableView();
+      this.scrollStepTop();
     }
   }
 
@@ -680,7 +685,7 @@ export class OnboardingController {
     if (this.stepIndex < this.steps.length - 1) {
       this.stepIndex++;
       this.render();
-      this.keepCardInComfortableView();
+      this.scrollStepTop();
     } else {
       this.completeAndSavePlan();
     }
@@ -709,7 +714,6 @@ export class OnboardingController {
         ...currentState.journey,
         currentDay: 1,
         completedDays: [],
-        postponedDays: [],
         dayStatusMap: {},
         todayActionTaken: false,
         todayActionDate: null,
@@ -733,22 +737,18 @@ export class OnboardingController {
     this.isGeneratingPlan = true;
     this.render();
 
-    const timer = setTimeout(() => {
+    if (this.planTimer) clearTimeout(this.planTimer);
+    this.planTimer = setTimeout(() => {
+      this.planTimer = null;
       this.isGeneratingPlan = false;
       this.isPlanReady = true;
       this.render();
       if (this.onComplete) this.onComplete();
     }, 1400);
-    timer.unref?.();
+    this.planTimer.unref?.();
   }
 
   escapeHtml(str) {
-    if (typeof str !== 'string' || !str) return '';
-    return str
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;');
+    return escapeHtml(str);
   }
 }

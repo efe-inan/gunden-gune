@@ -169,7 +169,7 @@ export function extractPreferredTags(areaId, answers = {}) {
 
   for (const [questionId, valueMap] of Object.entries(areaRules)) {
     const chosen = answers?.[questionId];
-    if (chosen && valueMap[chosen]) {
+    if (typeof chosen === 'string' && Object.hasOwn(valueMap, chosen) && Array.isArray(valueMap[chosen])) {
       for (const tag of valueMap[chosen]) {
         tagSet.add(tag);
       }

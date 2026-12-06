@@ -130,7 +130,7 @@
 
 .legend-dot.postponed {
   background-color: var(--sand-tint);
-  border: 1px solid var(--sand-border);
+  border: 1.5px dashed var(--sand-ink);
 }
 
 .legend-dot.future {
@@ -176,7 +176,7 @@
 
 .journey-day-node.is-postponed {
   background-color: var(--sand-tint);
-  border: 1px solid var(--sand-border);
+  border: 1.5px dashed var(--sand-ink);
   color: var(--sand-ink);
 }
 
@@ -187,9 +187,8 @@
 }
 
 .day-stage-marker {
-  font-size: 10px;
+  font-size: 0.6875rem;
   line-height: 1;
-  opacity: 0.72;
 }
 
 /* Sağ Yan Sütun: Haftalık Özet + 4 Aşama Listesi */
@@ -319,14 +318,14 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 16px;
+  padding: 16px;
   background-color: var(--bg-card);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
 }
 
 .badge-card.is-locked {
-  opacity: 0.6;
+  background-color: var(--bg-page);
 }
 
 .badge-icon-box {
@@ -412,6 +411,7 @@
   color: var(--text-primary);
   line-height: 1.6;
   white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 
 .empty-notes-card {
@@ -431,6 +431,10 @@
 .empty-notes-desc {
   font-size: var(--text-sm);
   color: var(--text-secondary);
+}
+
+.empty-notes-cta {
+  margin-top: 16px;
 }
 
 /* Geçmiş / Arşivlenen Yolculuklar */

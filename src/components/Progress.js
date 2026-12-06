@@ -5,6 +5,7 @@
 
 import questionsData from '../data/questions.json' with { type: 'json' };
 import { storage } from '../utils/storage.js';
+import { escapeHtml } from '../utils/html.js';
 import { StageIcons, CheckIcon, BadgeIcons } from './Icons.js';
 
 export class ProgressController {
@@ -89,14 +90,14 @@ export class ProgressController {
                 </div>
               </div>
 
-              <div class="journey-grid" role="list" aria-label="30 günlük yolculuk adımları">
+              <ol class="journey-grid" aria-label="30 günlük yolculuk adımları">
                 ${this.renderJourneyNodes(currentDay, completedDays, dayStatusMap, bounds)}
-              </div>
+              </ol>
             </section>
 
             <div class="progress-side-stack">
               <section class="weekly-summary-section" aria-label="Haftalık özet">
-                <h3 class="weekly-summary-title">${stats.weeklySummary.weekNum}. hafta özeti</h3>
+                <h2 class="weekly-summary-title">${stats.weeklySummary.weekNum}. hafta özeti</h2>
                 <p class="weekly-summary-text">${stats.weeklySummary.message}</p>
               </section>
 
@@ -213,15 +214,14 @@ export class ProgressController {
       else if (day > bounds.govdeEnd) stageChar = 'Y';
 
       nodesHtml += `
-        <div
+        <li
           class="journey-day-node ${statusClass}"
           title="${titleLabel}"
-          role="listitem"
           aria-label="${titleLabel}"
         >
           <span>${isCompleted ? CheckIcon({ size: 14 }) : day}</span>
           <span class="day-stage-marker" aria-hidden="true">${stageChar}</span>
-        </div>
+        </li>
       `;
     }
 
@@ -253,6 +253,9 @@ export class ProgressController {
         <div class="empty-notes-card">
           <p class="empty-notes-title">Henüz kayıtlı bir yansıma notun yok</p>
           <p class="empty-notes-desc">Günlük görevini tamamladıktan sonra birkaç cümlelik gözlemini not düşebilirsin.</p>
+          <div class="empty-notes-cta">
+            <a href="#today" class="btn btn-secondary btn-sm">Bugünün görevine git</a>
+          </div>
         </div>
       `;
     }
@@ -297,12 +300,6 @@ export class ProgressController {
   }
 
   escapeHtml(str) {
-    if (typeof str !== 'string' || !str) return '';
-    return str
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;');
+    return escapeHtml(str);
   }
 }

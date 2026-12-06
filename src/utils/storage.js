@@ -52,6 +52,7 @@ const DEFAULT_STATE = {
   auth: {
     isAuthenticated: false,
     user: null,
+    ownerUserId: null,
   },
   profile: {
     name: '',
@@ -163,6 +164,9 @@ class StorageService {
     if (typeof rawJson !== 'string' || !rawJson.trim()) {
       return { ok: false, error: 'Geçerli bir JSON yedek dosyası seçilmedi.' };
     }
+    if (rawJson.length > 512 * 1024) {
+      return { ok: false, error: 'Yedek dosyası boyut sınırı (512 KB) aşıldı.' };
+    }
 
     let parsed;
     try {
@@ -201,22 +205,31 @@ class StorageService {
     const timeOfDay = VALID_TIME_OF_DAY.includes(parsed.profile.timeOfDayPreference)
       ? parsed.profile.timeOfDayPreference
       : 'sabah';
-    const readiness = Math.max(1, Math.min(5, Number(parsed.profile.readinessScore || 3)));
+    const rawReadiness = Number(parsed.profile.readinessScore);
+    const readiness = Number.isFinite(rawReadiness) ? Math.max(1, Math.min(5, Math.round(rawReadiness))) : 3;
     const theme = VALID_THEMES.includes(parsed.settings?.theme) ? parsed.settings.theme : 'system';
+
+    const clampDate = (val) => (typeof val === 'string' && val.trim() ? val.trim().slice(0, 40) : null);
 
     const rawNotes = Array.isArray(parsed.journey.reflectionNotes) ? parsed.journey.reflectionNotes : [];
     const safeNotes = rawNotes
       .filter(n => n && Number.isInteger(n.day) && n.day >= 1 && n.day <= 30 && typeof n.text === 'string')
+      .slice(0, 30)
       .map(n => ({
         day: n.day,
         text: n.text.trim().slice(0, 280),
-        date: typeof n.date === 'string' ? n.date : new Date().toISOString(),
+        date: clampDate(n.date) || new Date().toISOString(),
       }));
 
-    const safeAnswers =
-      parsed.profile.answers && typeof parsed.profile.answers === 'object' && !Array.isArray(parsed.profile.answers)
-        ? parsed.profile.answers
-        : {};
+    const safeAnswers = {};
+    if (parsed.profile.answers && typeof parsed.profile.answers === 'object' && !Array.isArray(parsed.profile.answers)) {
+      for (const [qKey, qVal] of Object.entries(parsed.profile.answers)) {
+        if (qKey === '__proto__' || qKey === 'constructor' || qKey === 'prototype') continue;
+        if (!/^[a-z0-9_]{1,40}$/.test(qKey)) continue;
+        if (typeof qVal !== 'string' || qVal.length > 64) continue;
+        safeAnswers[qKey] = qVal;
+      }
+    }
 
     const taskOrder =
       Array.isArray(parsed.journey.taskOrder) &&
@@ -237,8 +250,8 @@ class StorageService {
       }
       safeDayStatusMap[String(dayNum)] = {
         status: VALID_DAY_STATUS.includes(entry.status) ? entry.status : 'completed',
-        completedAt: typeof entry.completedAt === 'string' ? entry.completedAt : null,
-        postponedAt: typeof entry.postponedAt === 'string' ? entry.postponedAt : null,
+        completedAt: clampDate(entry.completedAt),
+        postponedAt: clampDate(entry.postponedAt),
         wasPostponed: Boolean(entry.wasPostponed || entry.postponedAt),
         feedback: VALID_FEEDBACK.includes(entry.feedback) ? entry.feedback : null,
         note: typeof entry.note === 'string' && entry.note.trim() ? entry.note.trim().slice(0, 280) : null,
@@ -256,6 +269,7 @@ class StorageService {
 
     const safeArchived = (Array.isArray(parsed.archivedJourneys) ? parsed.archivedJourneys : [])
       .filter(item => item && typeof item === 'object' && !Array.isArray(item) && VALID_AREA_IDS.includes(item.areaId))
+      .slice(0, 50)
       .map(item => ({
         areaId: item.areaId,
         completedDaysCount: Math.max(0, Math.min(30, Number(item.completedDaysCount) || 0)),
@@ -264,17 +278,20 @@ class StorageService {
           : [],
         reflectionNotes: (Array.isArray(item.reflectionNotes) ? item.reflectionNotes : [])
           .filter(n => n && Number.isInteger(n.day) && n.day >= 1 && n.day <= 30 && typeof n.text === 'string')
+          .slice(0, 30)
           .map(n => ({
             day: n.day,
             text: n.text.trim().slice(0, 280),
-            date: typeof n.date === 'string' ? n.date : new Date().toISOString(),
+            date: clampDate(n.date) || new Date().toISOString(),
           })),
-        archivedAt: typeof item.archivedAt === 'string' ? item.archivedAt : null,
-        completedAt: typeof item.completedAt === 'string' ? item.completedAt : null,
+        archivedAt: clampDate(item.archivedAt),
+        completedAt: clampDate(item.completedAt),
         isCompleted30: Boolean(item.isCompleted30),
       }));
 
     const currentAuth = this.getState()?.auth || DEFAULT_STATE.auth;
+    const rawModifier = Number(parsed.journey.adaptiveDifficultyModifier);
+    const safeModifier = Number.isFinite(rawModifier) ? Math.max(-1, Math.min(1, Math.round(rawModifier))) : 0;
     const nextState = {
       auth: { ...currentAuth },
       profile: {
@@ -286,22 +303,21 @@ class StorageService {
         readinessScore: readiness,
         answers: safeAnswers,
         onboardingCompleted: Boolean(parsed.profile.onboardingCompleted),
-        startedAt: typeof parsed.profile.startedAt === 'string' ? parsed.profile.startedAt : null,
+        startedAt: clampDate(parsed.profile.startedAt),
       },
       journey: {
         ...DEFAULT_STATE.journey,
         currentDay,
-        adaptiveDifficultyModifier: Math.max(-1, Math.min(1, Number(parsed.journey.adaptiveDifficultyModifier || 0))),
+        adaptiveDifficultyModifier: safeModifier,
         completedDays: [...new Set(rawCompleted)].sort((a, b) => a - b),
         dayStatusMap: safeDayStatusMap,
         consecutiveFeedback: safeConsecutive,
         reflectionNotes: safeNotes,
-        lastActionDate: typeof parsed.journey.lastActionDate === 'string' ? parsed.journey.lastActionDate : null,
+        lastActionDate: clampDate(parsed.journey.lastActionDate),
         todayActionTaken: Boolean(parsed.journey.todayActionTaken),
-        todayActionDate: typeof parsed.journey.todayActionDate === 'string' ? parsed.journey.todayActionDate : null,
+        todayActionDate: clampDate(parsed.journey.todayActionDate),
         taskOrder,
-        inactivityDismissedDate:
-          typeof parsed.journey.inactivityDismissedDate === 'string' ? parsed.journey.inactivityDismissedDate : null,
+        inactivityDismissedDate: clampDate(parsed.journey.inactivityDismissedDate),
       },
       archivedJourneys: safeArchived,
       settings: {
@@ -312,7 +328,10 @@ class StorageService {
     };
 
     nextState.journey.stage = this.getStageInfo(currentDay, nextState).key;
-    this.saveState(nextState);
+    const saved = this.saveState(nextState);
+    if (!saved) {
+      return { ok: false, error: 'Tarayıcı depolama alanı dolu olduğu için yedek kaydedilemedi.' };
+    }
     this.applyTheme(theme, false);
 
     return { ok: true, state: nextState };
@@ -640,6 +659,50 @@ class StorageService {
   }
 
   /**
+   * Aktif günün durumunu (completed / postponed) değiştirmeden yansıma notunu kaydeder.
+   */
+  saveReflectionNote(reflectionNote = '', now = new Date()) {
+    const refNow = now instanceof Date ? now : new Date(now);
+    const nowIso = refNow.toISOString();
+    const trimmed = typeof reflectionNote === 'string' ? reflectionNote.trim().slice(0, 280) : '';
+
+    return this.updateState(state => {
+      const currentDay = state.journey.currentDay;
+      const notes = [...state.journey.reflectionNotes];
+      const noteIdx = notes.findIndex(n => n.day === currentDay);
+
+      if (trimmed) {
+        const entry = { day: currentDay, text: trimmed, date: nowIso };
+        if (noteIdx >= 0) {
+          notes[noteIdx] = entry;
+        } else {
+          notes.push(entry);
+        }
+      } else if (noteIdx >= 0) {
+        notes.splice(noteIdx, 1);
+      }
+
+      const prevStatus = state.journey.dayStatusMap[currentDay] || {};
+      const dayStatusMap = {
+        ...state.journey.dayStatusMap,
+        [currentDay]: {
+          ...prevStatus,
+          note: trimmed || null,
+        }
+      };
+
+      return {
+        ...state,
+        journey: {
+          ...state.journey,
+          reflectionNotes: notes,
+          dayStatusMap,
+        }
+      };
+    });
+  }
+
+  /**
    * Bir sonraki güne manuel geçiş (test veya ertesi gün simülasyonu için)
    */
   advanceToNextDay() {
@@ -955,14 +1018,17 @@ class StorageService {
     }
 
     if (smooth) {
-      document.documentElement.classList.add('theme-transition');
-      setTimeout(() => {
-        document.documentElement.classList.remove('theme-transition');
-      }, 220);
+      document.documentElement.classList.add('theme-switching');
+      const clear = () => document.documentElement.classList.remove('theme-switching');
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => requestAnimationFrame(clear));
+      } else {
+        setTimeout(clear, 32);
+      }
     }
 
-    document.documentElement.setAttribute('data-theme', resolved);
-    return resolved;
+    document.documentElement.setAttribute('data-theme', resolved === 'dark' ? 'dark' : 'light');
+    return resolved === 'dark' ? 'dark' : 'light';
   }
 
   /**

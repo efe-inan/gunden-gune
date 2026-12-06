@@ -82,7 +82,7 @@ test('manifest.webmanifest and sw.js exist with valid offline navigation fallbac
   assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 3);
 
   const swCode = fs.readFileSync(path.join(root, 'public', 'sw.js'), 'utf8');
-  assert.match(swCode, /gunden-gune-shell-v1/);
+  assert.match(swCode, /gunden-gune-shell-v2/);
   assert.match(swCode, /request\.mode === 'navigate'/);
   assert.match(swCode, /caches\.keys\(\)/);
 });
@@ -113,7 +113,7 @@ function createSwHarness({ cachedEntries = new Map(), fetchImpl }) {
       return cachedEntries.get(key);
     },
     async keys() {
-      return ['gunden-gune-shell-v1'];
+      return ['gunden-gune-shell-v2'];
     },
     async delete() {
       return true;
@@ -202,7 +202,7 @@ test('registerServiceWorker warms shell cache with loaded same-origin script and
   const addedUrls = [];
   const cachesMock = {
     async open(name) {
-      assert.equal(name, 'gunden-gune-shell-v1');
+      assert.equal(name, 'gunden-gune-shell-v2');
       return {
         async match() {
           return undefined;
@@ -241,6 +241,36 @@ test('registerServiceWorker warms shell cache with loaded same-origin script and
     'https://gunden-gune.vercel.app/assets/index-123.js',
     'https://gunden-gune.vercel.app/assets/index-456.css',
   ]);
+});
+
+test('sw.js does NOT overwrite cached /index.html when navigating to non-HTML paths like /robots.txt', async () => {
+  const cachedEntries = new Map([['/index.html', new Response('<html>app</html>', { status: 200 })]]);
+  const robotsRes = new Response('User-agent: *', {
+    status: 200,
+    headers: { 'content-type': 'text/plain' },
+  });
+  Object.defineProperty(robotsRes, 'type', { value: 'basic' });
+
+  const { listeners, putCalls } = createSwHarness({
+    cachedEntries,
+    fetchImpl: async () => robotsRes,
+  });
+
+  const waitUntilPromises = [];
+  let respondedPromise = null;
+  listeners.get('fetch')({
+    request: { url: 'https://gunden-gune.vercel.app/robots.txt', method: 'GET', mode: 'navigate' },
+    waitUntil(p) {
+      waitUntilPromises.push(p);
+    },
+    respondWith(p) {
+      respondedPromise = p;
+    },
+  });
+
+  await respondedPromise;
+  await Promise.all(waitUntilPromises);
+  assert.equal(putCalls.length, 0, 'Navigating to /robots.txt must not overwrite /index.html in cache');
 });
 
 

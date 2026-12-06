@@ -76,8 +76,8 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 40px;
-  padding: 0 12px;
+  min-height: 44px;
+  padding: 8px 12px;
   background-color: var(--bg-page);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-sm);
@@ -89,15 +89,24 @@
   transition:
     background-color var(--duration-fast) var(--ease-out),
     border-color var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out);
+    color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
 }
 
-.time-option-label:hover,
-.daytime-option-btn:hover,
-.theme-option-btn:hover {
-  background-color: var(--bg-subtle);
-  border-color: var(--border-strong);
-  color: var(--text-primary);
+@media (hover: hover) and (pointer: fine) {
+  .time-option-label:hover,
+  .daytime-option-btn:hover,
+  .theme-option-btn:hover {
+    background-color: var(--bg-subtle);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+  }
+}
+
+.time-option-label:active,
+.daytime-option-btn:active,
+.theme-option-btn:active {
+  transform: scale(0.98);
 }
 
 .time-option-label.is-selected,
@@ -109,25 +118,64 @@
   font-weight: 500;
 }
 
-/* Pasif Hesap Bilgisi Kartı */
-.auth-placeholder-card {
-  background-color: var(--bg-subtle);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-lg);
-  padding: 20px 24px;
+/* Kalıcı Canlı Bildirim Kutusu */
+.settings-notice-live.is-empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
 }
 
-.auth-placeholder-title {
+.settings-ics-row {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.settings-save-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+
+.sync-status-active {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: var(--text-sm);
-  font-weight: 500;
   color: var(--text-primary);
-  margin-bottom: 4px;
 }
 
-.auth-placeholder-desc {
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
-  line-height: 1.55;
+.sync-status-icon {
+  display: inline-flex;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.sync-account-desc {
+  margin-top: 8px;
+}
+
+.sync-signout-row {
+  margin-top: 16px;
+}
+
+.sync-login-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: 480px;
+}
+
+.sync-login-row .text-input {
+  flex: 1;
+  min-width: 220px;
 }
 
 /* Destek Kaynakları Notu */
@@ -158,8 +206,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 44px;
-  padding: 0 20px;
+  min-height: 44px;
+  padding: 10px 20px;
   background-color: var(--danger-tint);
   color: var(--danger);
   border: 1px solid var(--danger-border);
@@ -172,38 +220,60 @@
     transform var(--duration-fast) var(--ease-out);
 }
 
-.btn-danger-soft:hover {
-  border-color: var(--danger);
+@media (hover: hover) and (pointer: fine) {
+  .btn-danger-soft:hover {
+    border-color: var(--danger);
+  }
 }
 
 .btn-danger-soft:active {
   transform: scale(0.98);
 }
 
-/* Modal Penceresi */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background-color: var(--backdrop-bg);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-  padding: 24px;
-  animation: pageEnter var(--duration-normal) var(--ease-out) both;
-}
-
-.modal-dialog {
+/* Yerleşik <dialog> Modal Penceresi */
+dialog.modal-dialog {
+  margin: auto;
   background-color: var(--bg-card);
+  color: var(--text-primary);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-xl);
   padding: 28px;
   max-width: 460px;
-  width: 100%;
+  width: calc(100% - 32px);
   box-shadow: var(--shadow-float);
   text-align: left;
+  overscroll-behavior: contain;
+}
+
+dialog.modal-dialog[open] {
+  animation: dialogPop var(--duration-normal) var(--ease-out) both;
+}
+
+dialog.modal-dialog::backdrop {
+  background-color: var(--backdrop-bg);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: backdropFade var(--duration-normal) var(--ease-out) both;
+}
+
+@keyframes dialogPop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes backdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .modal-title {
@@ -258,7 +328,7 @@
 
 .completion-title {
   font-family: var(--font-serif);
-  font-size: clamp(1.75rem, 3.6vw, 2.5rem);
+  font-size: clamp(1.75rem, 1.2rem + 2vw, 2.5rem);
   font-weight: 400;
   color: var(--text-primary);
   margin-bottom: 12px;
@@ -305,23 +375,36 @@
 }
 
 .completion-option-card {
+  width: 100%;
   background-color: var(--bg-page);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   padding: 20px;
   cursor: pointer;
+  text-align: left;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   transition:
     background-color var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out);
+    border-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
 }
 
-.completion-option-card:hover {
-  background-color: var(--bg-subtle);
-  border-color: var(--border-strong);
+@media (hover: hover) and (pointer: fine) {
+  .completion-option-card:hover {
+    background-color: var(--bg-subtle);
+    border-color: var(--border-strong);
+  }
+}
+
+.completion-option-card:active {
+  transform: scale(0.99);
+}
+
+.completion-option-cta.is-muted {
+  color: var(--text-secondary);
 }
 
 .completion-option-title {

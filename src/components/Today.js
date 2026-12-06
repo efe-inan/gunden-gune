@@ -6,6 +6,7 @@
 import tasksData from '../data/tasks.json' with { type: 'json' };
 import questionsData from '../data/questions.json' with { type: 'json' };
 import { storage } from '../utils/storage.js';
+import { escapeHtml } from '../utils/html.js';
 import { resolveTodayTask } from '../utils/planEngine.js';
 import { StageIcons, CheckIcon, ClockIcon, DifficultyLeaves, ArrowRightIcon } from './Icons.js';
 
@@ -19,6 +20,7 @@ export class TodayController {
   }
 
   isSimulationEnabled() {
+    if (import.meta.env?.PROD) return false;
     const href = typeof window !== 'undefined' && window.location ? window.location.href : '';
     const devFlag =
       typeof localStorage !== 'undefined' ? localStorage.getItem('gunden_gune_dev_sim') : null;
@@ -236,7 +238,7 @@ export class TodayController {
           </p>
 
           ${isGraduationDay ? `
-            <div style="margin-top: 16px;">
+            <div class="completed-graduation-cta">
               <a href="#completed" class="btn btn-primary" id="btn-go-graduation">
                 <span>30. gün özetine geç</span>
                 ${ArrowRightIcon({ size: 16 })}
@@ -253,6 +255,7 @@ export class TodayController {
                 type="button"
                 class="feedback-pill-btn ${currentFeedback === 'cok_kolay' ? 'is-selected' : ''}"
                 data-feedback="cok_kolay"
+                aria-pressed="${currentFeedback === 'cok_kolay'}"
               >
                 Çok kolaydı
               </button>
@@ -260,6 +263,7 @@ export class TodayController {
                 type="button"
                 class="feedback-pill-btn ${currentFeedback === 'tam_kivaminda' ? 'is-selected' : ''}"
                 data-feedback="tam_kivaminda"
+                aria-pressed="${currentFeedback === 'tam_kivaminda'}"
               >
                 Tam kıvamında
               </button>
@@ -267,15 +271,14 @@ export class TodayController {
                 type="button"
                 class="feedback-pill-btn ${currentFeedback === 'zorlandim' ? 'is-selected' : ''}"
                 data-feedback="zorlandim"
+                aria-pressed="${currentFeedback === 'zorlandim'}"
               >
                 Zorlandım
               </button>
             </div>
-            ${currentFeedback ? `
-              <p class="feedback-saved-msg">
-                ${this.getFeedbackCopy(currentFeedback)}
-              </p>
-            ` : ''}
+            <p class="feedback-saved-msg" role="status" aria-live="polite">
+              ${currentFeedback ? this.getFeedbackCopy(currentFeedback) : ''}
+            </p>
           </div>
         ` : ''}
 
@@ -293,6 +296,7 @@ export class TodayController {
 
           <div class="reflection-footer">
             <span class="char-counter">Notların İlerleme sayfasında saklanır</span>
+            <span id="reflection-status" class="sr-only" role="status" aria-live="polite"></span>
             <button type="button" class="btn btn-secondary btn-sm" id="btn-save-reflection">
               Kaydet
             </button>
@@ -351,12 +355,14 @@ export class TodayController {
         const fb = btn.getAttribute('data-feedback');
         storage.completeTask({ feedback: fb });
         this.render();
+        this.container.querySelector(`.feedback-pill-btn[data-feedback="${fb}"]`)?.focus?.();
       });
     });
 
     const reflectionInput = this.container.querySelector('#reflection-input');
     const counterEl = this.container.querySelector('#char-counter');
     const saveNoteBtn = this.container.querySelector('#btn-save-reflection');
+    const reflectionStatusEl = this.container.querySelector('#reflection-status');
 
     if (reflectionInput && counterEl) {
       counterEl.textContent = `${reflectionInput.value.length} / 280`;
@@ -368,10 +374,14 @@ export class TodayController {
     if (saveNoteBtn && reflectionInput) {
       saveNoteBtn.addEventListener('click', () => {
         const text = reflectionInput.value.trim();
-        storage.completeTask({ reflectionNote: text });
+        storage.saveReflectionNote(text);
         saveNoteBtn.textContent = 'Kaydedildi';
+        if (reflectionStatusEl) {
+          reflectionStatusEl.textContent = 'Yansıma notun kaydedildi.';
+        }
         const timer = setTimeout(() => {
           if (saveNoteBtn) saveNoteBtn.textContent = 'Kaydet';
+          if (reflectionStatusEl) reflectionStatusEl.textContent = '';
         }, 1500);
         timer.unref?.();
       });
@@ -388,12 +398,6 @@ export class TodayController {
   }
 
   escapeHtml(str) {
-    if (typeof str !== 'string' || !str) return '';
-    return str
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;');
+    return escapeHtml(str);
   }
 }

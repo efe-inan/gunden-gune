@@ -2,15 +2,9 @@
  * supabase.js
  * Supabase İstemcisi ve Bulut Senkronizasyon Katmanı
  *
- * - Kullanıcı oturum açmamışsa (varsayılan) uygulama %100 yerel (localStorage) çalışır.
- * - Kullanıcı oturum açtığında:
- *    1. Yerel ve bulut yolculukları karşılaştırılır (decideSyncDirection) ve ilerlemesi
- *       fazla olan taraf diğerine yazılır.
- *    2. Oturum açık olduğu sürece yerel değişiklikler kısa bir gecikmeyle buluta gönderilir.
- *
- * Not: Uygulama sayfa geçişleri için URL hash'ini (#today, #settings) kullandığından,
- * giriş dönüşünde token'ları hash yerine sorgu parametresinde (?code=...) taşıyan
- * PKCE akışı kullanılır.
+ * - Kullanıcı oturum açtığında yerel ve bulut yolculukları karşılaştırılır (decideSyncDirection).
+ * - Ağ hatalarında veya farklı sahip kimliğinde (ownerUserId) bulut verisi asla ezilmez.
+ * - Oturum açık olduğu sürece yerel değişiklikler kısa bir gecikmeyle buluta gönderilir.
  */
 
 import { createClient } from '@supabase/supabase-js';
@@ -36,32 +30,61 @@ export const supabase = isSupabaseConfigured
     })
   : null;
 
+const reconcileInFlightByUser = new Map();
+
+function buildMinimalPendingOnboarding(state) {
+  if (!state?.profile?.onboardingCompleted) return null;
+  return {
+    profile: {
+      name: typeof state.profile.name === 'string' ? state.profile.name.slice(0, 40) : '',
+      selectedAreaId: state.profile.selectedAreaId || 'finans',
+      dailyTimePreference: state.profile.dailyTimePreference || 10,
+      timeOfDayPreference: state.profile.timeOfDayPreference || 'sabah',
+      readinessScore: state.profile.readinessScore || 3,
+      answers: state.profile.answers || {},
+      onboardingCompleted: true,
+      startedAt: state.profile.startedAt || new Date().toISOString(),
+    },
+    journey: {
+      currentDay: 1,
+      adaptiveDifficultyModifier: state.journey?.adaptiveDifficultyModifier || 0,
+      taskOrder: Array.isArray(state.journey?.taskOrder) ? state.journey.taskOrder : null,
+      stage: state.journey?.stage || 'tohum',
+    },
+  };
+}
+
 /**
- * E-posta ile şifresiz Magic Link gönderir
+ * E-posta ile şifresiz Magic Link gönderir.
  * @param {string} email
- * @param {string} [redirectHash='#today']
- * @param {object} [metadata={}] Kullanıcı metadatasına eklenecek geçici durum (ör. tamamlanmış onboarding)
+ * @param {object} [options={}]
  */
-export async function signInWithEmail(email, redirectHash = '#today', metadata = {}) {
-  if (!supabase) {
+export async function signInWithEmail(email, optionsOrHash = {}, metadataArg = {}) {
+  const opts = typeof optionsOrHash === 'string' ? (metadataArg || {}) : (optionsOrHash || {});
+  const client = opts.client || supabase;
+  if (!client) {
     return { error: new Error('Bulut servisi henüz yapılandırılmamış.') };
   }
-  if (metadata?.pending_state?.profile?.onboardingCompleted && typeof supabase.rpc === 'function') {
+
+  const pendingState = opts.pending_state || null;
+  const minimalPending = buildMinimalPendingOnboarding(pendingState);
+
+  if (minimalPending && typeof client.rpc === 'function') {
     try {
-      await supabase.rpc('stash_pending_onboarding', {
+      await client.rpc('stash_pending_onboarding', {
         p_email: email,
-        p_state: metadata.pending_state,
+        p_state: minimalPending,
       });
     } catch {
       // RPC mevcut değilse veya ağ hatası olursa oturum açma akışını kesme
     }
   }
+
   const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/` : undefined;
-  return await supabase.auth.signInWithOtp({
+  return await client.auth.signInWithOtp({
     email,
     options: {
       emailRedirectTo: redirectTo,
-      data: metadata,
     },
   });
 }
@@ -69,141 +92,256 @@ export async function signInWithEmail(email, redirectHash = '#today', metadata =
 /**
  * Oturumu kapatır
  */
-export async function signOut() {
-  if (!supabase) return { error: null };
-  return await supabase.auth.signOut();
+export async function signOut(clientOverride = null) {
+  const client = clientOverride || supabase;
+  if (!client) return { error: null };
+  return await client.auth.signOut();
 }
 
 /**
- * Oturum açmış kullanıcının buluttaki yolculuk verisini siler
+ * Oturum açmış kullanıcının buluttaki yolculuk verisini ve varsa eski metadata kaydını siler
  */
-export async function deleteCloudState(knownUser = null) {
-  if (!supabase) return false;
-  const user = knownUser || (await getCurrentUser());
+export async function deleteCloudState(knownUser = null, clientOverride = null) {
+  const client = clientOverride || supabase;
+  if (!client) return false;
+  const user = knownUser || (await getCurrentUser(client));
   if (!user) return false;
-  const { error } = await supabase
+
+  const { error } = await client
     .from('user_journeys')
     .delete()
     .eq('user_id', user.id);
+
+  if (user?.user_metadata?.pending_state && typeof client.auth?.updateUser === 'function') {
+    try {
+      await client.auth.updateUser({ data: { pending_state: null } });
+    } catch {
+      // Best-effort cleanup
+    }
+  }
   return !error;
+}
+
+function stripAuthParamsFromUrl() {
+  if (typeof window === 'undefined' || !window.history?.replaceState) return;
+  try {
+    const target = `${window.location.pathname || '/'}#today`;
+    window.history.replaceState(null, '', target);
+  } catch {
+    // Ignore history restrictions
+  }
 }
 
 /**
  * URL içinde bulunan #access_token, ?token_hash veya ?code parametrelerini çözerek oturumu kurar.
  */
-async function resolveSessionFromUrl() {
-  if (!supabase || typeof window === 'undefined') return null;
+async function resolveSessionFromUrl(client = supabase) {
+  if (!client || typeof window === 'undefined') {
+    return { session: null, authError: null };
+  }
+
+  let authError = null;
+  const rawHash = window.location.hash || '';
+  const rawSearch = window.location.search || '';
+  const hasUrlTokens =
+    rawHash.includes('access_token=') ||
+    rawHash.includes('error=') ||
+    rawSearch.includes('token_hash=') ||
+    rawSearch.includes('code=') ||
+    rawSearch.includes('error=');
 
   try {
-    const rawHash = window.location.hash || '';
+    if (rawHash.includes('error=') || rawSearch.includes('error=')) {
+      const errParams = new URLSearchParams(
+        rawHash.includes('error=')
+          ? rawHash.replace(/^#/, '')
+          : rawSearch
+      );
+      authError =
+        errParams.get('error_description') ||
+        errParams.get('error') ||
+        'Giriş bağlantısının süresi dolmuş veya geçersiz.';
+    }
+
     if (rawHash.includes('access_token=')) {
       const tokenPart = rawHash.slice(rawHash.indexOf('access_token='));
       const hashParams = new URLSearchParams(tokenPart);
       const access_token = hashParams.get('access_token');
       const refresh_token = hashParams.get('refresh_token');
+      stripAuthParamsFromUrl();
       if (access_token && refresh_token) {
-        const { data } = await supabase.auth.setSession({ access_token, refresh_token });
-        if (data?.session) return data.session;
+        const { data, error } = await client.auth.setSession({ access_token, refresh_token });
+        if (error) return { session: null, authError: error.message };
+        if (data?.session) return { session: data.session, authError: null };
       }
     }
 
-    const searchParams = new URLSearchParams(window.location.search || '');
+    const searchParams = new URLSearchParams(rawSearch);
     const token_hash = searchParams.get('token_hash');
     const type = searchParams.get('type');
-    if (token_hash && type && typeof supabase.auth.verifyOtp === 'function') {
-      const { data } = await supabase.auth.verifyOtp({ token_hash, type });
-      if (data?.session) return data.session;
+    if (token_hash && type && typeof client.auth.verifyOtp === 'function') {
+      stripAuthParamsFromUrl();
+      const { data, error } = await client.auth.verifyOtp({ token_hash, type });
+      if (error) return { session: null, authError: error.message };
+      if (data?.session) return { session: data.session, authError: null };
     }
 
     const code = searchParams.get('code');
-    if (code && typeof supabase.auth.exchangeCodeForSession === 'function') {
-      const { data } = await supabase.auth.exchangeCodeForSession(code);
-      if (data?.session) return data.session;
+    if (code && typeof client.auth.exchangeCodeForSession === 'function') {
+      stripAuthParamsFromUrl();
+      const { data, error } = await client.auth.exchangeCodeForSession(code);
+      if (error) return { session: null, authError: error.message };
+      if (data?.session) return { session: data.session, authError: null };
     }
-  } catch {
-    // detectSessionInUrl zaten işlemiş olabilir; getSession() ile devam et
+
+    if (hasUrlTokens) {
+      stripAuthParamsFromUrl();
+    }
+  } catch (err) {
+    authError = authError || err?.message || 'Oturum doğrulanamadı.';
   }
 
-  const sessionPromise = supabase.auth.getSession();
+  const sessionPromise = client.auth.getSession();
   const timeoutPromise = new Promise(resolve => setTimeout(() => resolve({ data: { session: null } }), 4500));
   const { data } = await Promise.race([sessionPromise, timeoutPromise]);
-  return data?.session || null;
+  return { session: data?.session || null, authError: data?.session ? null : authError };
+}
+
+/**
+ * Buluttaki yolculuk durumunu hata bilgisiyle birlikte çeker.
+ */
+async function fetchCloudStateResult(knownUser = null, clientOverride = null) {
+  const client = clientOverride || supabase;
+  if (!client) return { ok: false, data: null, error: new Error('Not configured') };
+  const user = knownUser || (await getCurrentUser(client));
+  if (!user) return { ok: false, data: null, error: new Error('Not authenticated') };
+
+  const { data, error } = await client
+    .from('user_journeys')
+    .select('state, updated_at')
+    .eq('user_id', user.id)
+    .maybeSingle();
+
+  if (error) {
+    return { ok: false, data: null, error };
+  }
+  return { ok: true, data: data || null, error: null };
 }
 
 /**
  * Doğrulanmış kullanıcı için yerel durum ile bulut tablosunu (veya bekleyen onboarding kaydını) uzlaştırır.
+ * Aynı kullanıcı için eşzamanlı çağrıları tekilleştirir; ağ hatasında bulutu asla ezmez.
  */
-async function reconcileUserState(user, storage, onCloudApplied) {
-  if (!user || !storage) return;
+export async function reconcileUserState(user, storage, onCloudApplied, options = {}) {
+  if (!user || !storage) return { ok: false };
+  const client = options.client || supabase;
+  const setSyncGate = options.setSyncGate || (() => {});
 
-  const setAuthenticatedFlag = () => {
-    storage.updateState(currentState => ({
-      ...currentState,
-      auth: {
-        isAuthenticated: true,
-        user: { id: user.id, email: user.email },
-      },
-    }));
-  };
-
-  setAuthenticatedFlag();
-
-  let cloudRow = await fetchCloudState(user);
-
-  if (!cloudRow?.state?.profile?.onboardingCompleted && typeof supabase?.rpc === 'function') {
-    try {
-      const { data: claimedState } = await supabase.rpc('claim_pending_onboarding');
-      if (claimedState?.profile?.onboardingCompleted) {
-        cloudRow = { state: claimedState, updated_at: new Date().toISOString() };
-      }
-    } catch {
-      // RPC hatası olursa normal akışla devam et
-    }
+  const existing = reconcileInFlightByUser.get(user.id);
+  if (existing) {
+    return await existing;
   }
 
-  const currentState = storage.getState();
-  const direction = decideSyncDirection(currentState, cloudRow);
+  const runPromise = (async () => {
+    setSyncGate(true);
+    try {
+      const prevState = storage.getState();
+      const prevOwner = prevState?.auth?.ownerUserId;
+      const isForeignLocal = Boolean(prevOwner && prevOwner !== user.id);
 
-  if (direction === 'pull') {
-    const result = storage.importDataJSON(JSON.stringify(cloudRow.state));
-    setAuthenticatedFlag();
-    if (result?.ok && typeof onCloudApplied === 'function') {
-      onCloudApplied();
-    }
-  } else if (direction === 'push') {
-    setAuthenticatedFlag();
-    await syncLocalStateToCloud(storage.getState(), user);
-    if (typeof onCloudApplied === 'function') {
-      onCloudApplied();
-    }
-  } else if (direction === 'none') {
-    const pending = user?.user_metadata?.pending_state;
-    if (pending?.profile?.onboardingCompleted) {
-      const result = storage.importDataJSON(JSON.stringify(pending));
-      setAuthenticatedFlag();
-      if (result?.ok) {
-        await syncLocalStateToCloud(storage.getState(), user);
+      const setAuthenticatedFlag = (ownerId = user.id) => {
+        storage.updateState(currentState => ({
+          ...currentState,
+          auth: {
+            isAuthenticated: true,
+            user: { id: user.id, email: user.email },
+            ownerUserId: ownerId,
+          },
+        }));
+      };
+
+      setAuthenticatedFlag(user.id);
+
+      const cloudRes = await fetchCloudStateResult(user, client);
+      if (!cloudRes.ok) {
+        // Ağ veya sunucu hatası durumunda buluta yazmayı önlemek için eşitlemeyi durdur
+        return { ok: false, error: cloudRes.error };
+      }
+
+      let cloudRow = cloudRes.data;
+
+      if (!cloudRow?.state?.profile?.onboardingCompleted && typeof client?.rpc === 'function') {
+        try {
+          const { data: claimedState } = await client.rpc('claim_pending_onboarding');
+          if (claimedState?.profile?.onboardingCompleted) {
+            cloudRow = { state: claimedState, updated_at: new Date().toISOString() };
+          }
+        } catch {
+          // RPC hatası olursa normal akışla devam et
+        }
+      }
+
+      // Farklı kullanıcının yerel verisini yeni kullanıcının hesabına asla itme
+      if (isForeignLocal) {
+        if (cloudRow?.state?.profile?.onboardingCompleted) {
+          const result = storage.importDataJSON(JSON.stringify(cloudRow.state));
+          setAuthenticatedFlag(user.id);
+          if (result?.ok && typeof onCloudApplied === 'function') {
+            onCloudApplied();
+          }
+        } else {
+          storage.resetAll();
+          setAuthenticatedFlag(user.id);
+          if (typeof onCloudApplied === 'function') {
+            onCloudApplied();
+          }
+        }
+        return { ok: true, direction: 'foreign-isolated' };
+      }
+
+      const currentState = storage.getState();
+      const direction = decideSyncDirection(currentState, cloudRow);
+
+      if (direction === 'pull') {
+        const result = storage.importDataJSON(JSON.stringify(cloudRow.state));
+        setAuthenticatedFlag(user.id);
+        if (result?.ok && typeof onCloudApplied === 'function') {
+          onCloudApplied();
+        }
+      } else if (direction === 'push') {
+        setAuthenticatedFlag(user.id);
+        await syncLocalStateToCloud(storage.getState(), user, client);
         if (typeof onCloudApplied === 'function') {
           onCloudApplied();
         }
       }
+
+      return { ok: true, direction };
+    } finally {
+      setSyncGate(false);
+      reconcileInFlightByUser.delete(user.id);
     }
-  }
+  })();
+
+  reconcileInFlightByUser.set(user.id, runPromise);
+  return await runPromise;
 }
 
 /**
  * İlk sayfa yüklemesinde auth oturumunu doğrular ve gerekirse bulut eşitlemesini tamamlar.
- * Magic link veya PKCE dönüşü (?code=... / #access_token=...) olduğunda yönlendirme korumaları
- * çalışmadan önce çağrılarak oturumun ve yolculuk verisinin hazır olmasını garanti eder.
  */
-export async function handleInitialAuth(storage) {
-  if (!supabase || !storage || typeof window === 'undefined') return null;
+export async function handleInitialAuth(storage, options = {}) {
+  const client = options.client || supabase;
+  if (!client || !storage || typeof window === 'undefined') return null;
 
   try {
-    const session = await resolveSessionFromUrl();
+    const { session, authError } = await resolveSessionFromUrl(client);
     if (session?.user) {
-      await reconcileUserState(session.user, storage);
-      return session.user;
+      await reconcileUserState(session.user, storage, options.onCloudApplied, { client });
+      return { user: session.user, error: null };
+    }
+    if (authError) {
+      return { user: null, error: authError };
     }
   } catch (err) {
     console.warn('handleInitialAuth sırasında beklenmeyen hata:', err);
@@ -214,41 +352,35 @@ export async function handleInitialAuth(storage) {
 /**
  * Mevcut kullanıcı oturumunu döner
  */
-export async function getCurrentUser() {
-  if (!supabase) return null;
-  const { data: { user } } = await supabase.auth.getUser();
+export async function getCurrentUser(clientOverride = null) {
+  const client = clientOverride || supabase;
+  if (!client) return null;
+  const { data: { user } } = await client.auth.getUser();
   return user || null;
 }
 
 /**
  * Buluttaki yolculuk durumunu çeker
  */
-export async function fetchCloudState(knownUser = null) {
-  if (!supabase) return null;
-  const user = knownUser || (await getCurrentUser());
-  if (!user) return null;
-
-  const { data, error } = await supabase
-    .from('user_journeys')
-    .select('state, updated_at')
-    .eq('user_id', user.id)
-    .maybeSingle();
-
-  if (error || !data) {
-    return null;
-  }
-  return data;
+export async function fetchCloudState(knownUser = null, clientOverride = null) {
+  const res = await fetchCloudStateResult(knownUser, clientOverride);
+  return res.ok ? res.data : null;
 }
 
 /**
  * Yerel durumu buluta kaydeder (Upsert)
  */
-export async function syncLocalStateToCloud(localState, knownUser = null) {
-  if (!supabase || !localState) return false;
-  const user = knownUser || (await getCurrentUser());
+export async function syncLocalStateToCloud(localState, knownUser = null, clientOverride = null) {
+  const client = clientOverride || supabase;
+  if (!client || !localState) return false;
+  if (!localState?.profile?.onboardingCompleted) return false;
+  const user = knownUser || (await getCurrentUser(client));
   if (!user) return false;
+  if (localState?.auth?.ownerUserId && localState.auth.ownerUserId !== user.id) {
+    return false;
+  }
 
-  const { error } = await supabase
+  const { error } = await client
     .from('user_journeys')
     .upsert({
       user_id: user.id,
@@ -287,26 +419,32 @@ export function decideSyncDirection(localState, cloudRow) {
 
 /**
  * Oturum değişikliklerini dinleyip yerel durum ile bulutu eşitler.
- * @param {object} deps
- * @param {object} deps.storage StorageService örneği
- * @param {(user: object|null) => void} [deps.onAuthChange] Oturum değiştiğinde çağrılır
- * @param {() => void} [deps.onCloudApplied] Buluttaki yolculuk yerele yazıldığında çağrılır
  */
-export function initCloudSync({ storage, onAuthChange, onCloudApplied } = {}) {
-  if (!supabase || !storage || typeof window === 'undefined') {
+export function initCloudSync({ storage, onAuthChange, onCloudApplied, client: clientOverride } = {}) {
+  const client = clientOverride || supabase;
+  if (!client || !storage || typeof window === 'undefined') {
     return () => {};
   }
 
   let currentUserId = null;
   let pushTimer = null;
+  let isReconciling = false;
 
-  const reconcile = async () => {
-    const user = await getCurrentUser();
-    if (!user) return;
-    await reconcileUserState(user, storage, onCloudApplied);
+  const setSyncGate = (active) => {
+    isReconciling = Boolean(active);
+    if (isReconciling && pushTimer) {
+      clearTimeout(pushTimer);
+      pushTimer = null;
+    }
   };
 
-  const { data } = supabase.auth.onAuthStateChange((event, session) => {
+  const reconcile = async () => {
+    const user = await getCurrentUser(client);
+    if (!user) return;
+    await reconcileUserState(user, storage, onCloudApplied, { client, setSyncGate });
+  };
+
+  const { data } = client.auth.onAuthStateChange((_event, session) => {
     const user = session?.user || null;
     const previousUserId = currentUserId;
     currentUserId = user?.id || null;
@@ -315,37 +453,47 @@ export function initCloudSync({ storage, onAuthChange, onCloudApplied } = {}) {
       onAuthChange(user);
     }
 
+    setSyncGate(Boolean(user && currentUserId !== previousUserId));
+
     if (user) {
       storage.updateState(currentState => ({
         ...currentState,
         auth: {
+          ...currentState.auth,
           isAuthenticated: true,
           user: { id: user.id, email: user.email },
+          ownerUserId: currentState.auth?.ownerUserId || user.id,
         },
       }));
     } else {
       storage.updateState(currentState => ({
         ...currentState,
         auth: {
+          ...currentState.auth,
           isAuthenticated: false,
           user: null,
         },
       }));
     }
 
-    // Supabase, callback içinde başka auth çağrısı yapılmasını önermediği için işi bir sonraki tura bırakıyoruz.
     if (currentUserId && currentUserId !== previousUserId) {
       setTimeout(() => {
-        reconcile().catch(() => {});
+        reconcile().catch(() => {
+          setSyncGate(false);
+        });
       }, 0);
     }
   });
 
   const onStateUpdated = () => {
-    if (!currentUserId) return;
+    if (!currentUserId || isReconciling) return;
+    const snapshot = storage.getState();
+    if (!snapshot?.profile?.onboardingCompleted || !snapshot?.auth?.isAuthenticated) return;
+    if (snapshot?.auth?.ownerUserId && snapshot.auth.ownerUserId !== currentUserId) return;
+
     clearTimeout(pushTimer);
     pushTimer = setTimeout(() => {
-      syncLocalStateToCloud(storage.getState()).catch(() => {});
+      syncLocalStateToCloud(storage.getState(), null, client).catch(() => {});
     }, PUSH_DEBOUNCE_MS);
   };
   window.addEventListener('appstateupdated', onStateUpdated);
